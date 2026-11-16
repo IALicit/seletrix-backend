@@ -1,5 +1,5 @@
 // Painel administrativo do Seletrix (HTML servido em /admin)
-module.exports = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><!-- PAINEL_VERSAO:painel-v46-terceira -->
+module.exports = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><!-- PAINEL_VERSAO:painel-v47-busca-num -->
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Seletrix · Painel</title>
 <link rel="icon" href="/logo.png" type="image/png">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
@@ -676,7 +676,7 @@ module.exports = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
         <div style="display:flex;justify-content:space-between;align-items:end;gap:10px;flex-wrap:wrap;margin-bottom:10px">
           <h3 style="color:var(--navy)">Redações</h3>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <input id="rd_busca" placeholder="Buscar inscrição" oninput="rdDesenharTextos()" style="width:180px">
+            <input id="rd_busca" placeholder="Inscrição ou nº" oninput="rdDesenharTextos()" style="width:180px">
             <select id="rd_filtro" onchange="rdDesenharTextos()" style="width:200px">
               <option value="">Todas</option><option value="em_correcao">Em correção</option>
               <option value="aguardando_3a">Aguardando 3ª correção</option><option value="concluida">Concluídas</option>
@@ -2581,7 +2581,7 @@ module.exports = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
     var f=$('rd_filtro').value, q=$('rd_busca').value.trim().toUpperCase();
     var SIT={em_correcao:'Em correção',aguardando_3a:'Aguardando 3ª',concluida:'Concluída'};
     var ativos=(RD_RESUMO?RD_RESUMO.professores:[]).filter(function(p){return p.ativo;});
-    var lista=RD_TEXTOS.filter(function(t){ return (!f||t.situacao===f) && (!q||t.codigo.toUpperCase().indexOf(q)>-1); });
+    var lista=RD_TEXTOS.filter(function(t){ return (!f||t.situacao===f) && (!q||t.codigo.toUpperCase().indexOf(q)>-1||(/^\\d+$/.test(q)&&String(t.seq)===q)); });
     var mostra=lista.slice(0,300);
     $('rd_textos').innerHTML = !RD_TEXTOS.length ? '<p class="hint">Nenhuma redação enviada ainda.</p>' :
       '<p class="meta" style="margin-bottom:6px">'+lista.length+' redação(ões)'+(lista.length>300?' — mostrando as 300 primeiras; use a busca':'')+'</p>'
