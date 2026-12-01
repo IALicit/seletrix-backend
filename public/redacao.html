@@ -46,6 +46,8 @@
  .top input,.top select{width:96px;text-align:center;font-size:1.05rem;font-weight:700}
  .top select.vazio{border-color:#f0c48a;background:#fffaf0}
  table.t{width:100%;border-collapse:collapse;font-size:.9rem}
+ .rc-op{display:flex;align-items:center;gap:8px;margin:6px 0;font-weight:600;cursor:pointer}
+ .rc-op input{width:auto;margin:0}
  table.t th{text-align:left;color:var(--suave);font-weight:600;padding:6px 4px;border-bottom:1px solid var(--linha)}
  table.t td{padding:7px 4px;border-bottom:1px solid #eef2f6;vertical-align:middle}
  .nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:6px 0 4px}
@@ -91,6 +93,22 @@
   </header>
   <div class="container">
     <div id="b_lista"></div>
+  </div>
+</div>
+
+<div id="tela_rec" style="display:none">
+  <header class="topo">
+    <div><div class="marca">Recursos da redação</div><div class="sub">Busca pela inscrição — visível só para a supervisão</div></div>
+    <div><a href="#" onclick="voltarBancas();return false">← Voltar</a><a href="#" onclick="sair();return false">Sair ↩</a></div>
+  </header>
+  <div class="container" style="max-width:1100px">
+    <div class="card"><h3>Buscar candidato</h3>
+      <p class="leg">Digite o número de inscrição que veio no recurso (completo ou só o final, ex.: <b>01097</b>).</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap"><input id="rc_q" placeholder="Ex.: CE.6A.01097/27" style="flex:1;min-width:220px" onkeydown="if(event.key==='Enter')recBuscar()"><button onclick="recBuscar()">Buscar</button></div>
+      <div id="rc_achados" style="margin-top:12px"></div>
+    </div>
+    <div class="card" id="rc_det" style="display:none"></div>
+    <div class="card"><h3>Recursos já registrados</h3><div id="rc_lista"><p class="hint">Carregando…</p></div></div>
   </div>
 </div>
 
@@ -225,7 +243,7 @@ async function api(url, extra){
   if(!r.ok) throw new Error(j.erro||'Erro de comunicação. Tente de novo.');
   return j;
 }
-function mostrar(t){ ['tela_login','tela_bancas','tela_corr','tela_sup','tela_senha'].forEach(function(x){ $(x).style.display = x===t ? '' : 'none'; }); }
+function mostrar(t){ ['tela_login','tela_bancas','tela_corr','tela_sup','tela_senha','tela_rec'].forEach(function(x){ $(x).style.display = x===t ? '' : 'none'; }); }
 
 async function entrar(){
   $('login_erro').style.display='none';
@@ -276,6 +294,7 @@ function mostrarBancas(j){
         +'<div class="barra"><div style="width:'+pct+'%"></div></div></div>'
         +'<button onclick="supAbrir('+b.id+')">Acompanhar</button></div></div>';
     }).join('') : '<div class="card"><p class="hint">Nenhuma correção cadastrada ainda.</p></div>')
+      + '<div class="card"><div class="banca"><div style="flex:1;min-width:220px"><h3 style="margin:0">Recursos da redação</h3><div class="hint" style="margin-top:4px">Busque o candidato pela inscrição, veja a redação e as notas de cada corretor e registre a decisão do recurso.</div></div><button onclick="recAbrirTela()">Responder recursos</button></div></div>'
       + '<h2 style="margin:22px 0 10px">Minhas correções</h2>';
   }
   if(!j.bancas.length){ $('b_lista').innerHTML=sup+'<div class="card"><h3>Nenhuma redação para você ainda</h3><p class="leg" style="margin:0">Assim que a coordenação distribuir as redações, elas aparecem aqui.</p></div>'; return; }
@@ -408,6 +427,63 @@ async function abrirMinhas(){
 }
 function fecharMinhas(){ $('modal').style.display='none'; }
 var SUP_ID=null, SUP=null;
+// ---- Recursos ----
+var REC_ATUAL=null;
+async function recAbrirTela(){ mostrar('tela_rec'); $('rc_det').style.display='none'; $('rc_achados').innerHTML=''; $('rc_q').value=''; await recLista(); $('rc_q').focus(); }
+async function recBuscar(){
+  var q=$('rc_q').value.trim(); if(!q) return;
+  try{
+    var j=await api('/api/redacao/sup/recurso/buscar',{inscricao:q});
+    if(!j.achados.length){ $('rc_achados').innerHTML='<p class="hint">Nenhuma redação encontrada com essa inscrição. Confira o número (o candidato pode não estar entre os aptos à correção da redação).</p>'; $('rc_det').style.display='none'; return; }
+    if(j.achados.length===1){ $('rc_achados').innerHTML=''; return recAbrir(j.achados[0].id); }
+    $('rc_achados').innerHTML='<div class="lista-m">'+j.achados.map(function(a){ return '<div class="it" onclick="recAbrir('+a.id+')"><span><b>'+esc(a.codigo)+'</b> · '+esc(a.titulo)+'</span><span class="hint">redação nº '+a.seq+'</span></div>'; }).join('')+'</div>';
+  }catch(e){ (e.quieto||alert(e.message)); }
+}
+async function recAbrir(id){
+  try{
+    var j=await api('/api/redacao/sup/recurso/abrir',{texto_id:id}); REC_ATUAL=j;
+    var tops=j.banca.topicos||[];
+    var head='<tr><th>Correção</th><th>Corretor(a)</th>'+tops.map(function(t){return '<th>'+esc(t.nome)+'</th>';}).join('')+'<th>Total</th></tr>';
+    var linhas=j.correcoes.map(function(c){
+      var cel=tops.map(function(t,i){ return '<td>'+(c.status==='feita'&&!c.zero_motivo?fmt(c.notas[i]):'—')+'</td>'; }).join('');
+      var tot=c.status!=='feita'?'<span class="hint">pendente</span>':(c.zero_motivo?'<b style="color:#a12626">ZERO</b><div class="hint">'+esc(c.zero_motivo)+'</div>':'<b>'+fmt(c.total)+'</b>');
+      return '<tr><td>'+c.ordem+'ª</td><td>'+esc(c.prof||'—')+'</td>'+cel+'<td>'+tot+'</td></tr>';
+    }).join('');
+    var r=j.recurso||{};
+    $('rc_det').innerHTML='<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start"><div><h3 style="margin:0">'+esc(j.codigo)+'</h3><div class="hint">'+esc(j.banca.titulo)+' · redação nº '+j.seq+'</div></div>'
+      +'<div style="text-align:right"><div class="hint">Nota final atual</div><div style="font-size:1.6rem;font-weight:800">'+fmt(j.final)+'</div></div></div>'
+      +'<div style="overflow-x:auto;margin:12px 0"><table class="t">'+head+linhas+'</table></div>'
+      +'<div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">'
+      +'<div style="flex:1 1 520px;min-width:280px;max-height:80vh;overflow:auto;border:1px solid var(--linha);border-radius:10px">'+(j.imagem?'<img src="'+j.imagem+'" style="width:100%;display:block">':'<p class="hint" style="padding:12px">Sem imagem.</p>')+'</div>'
+      +'<div style="flex:1 1 300px;min-width:260px"><h3 style="margin-top:0">Decisão do recurso</h3>'
+      +'<label class="rc-op"><input type="radio" name="rc_st" value="indeferido" '+(r.status==='indeferido'?'checked':'')+' onchange="recMudou()"> Indeferido (a nota se mantém)</label>'
+      +'<label class="rc-op"><input type="radio" name="rc_st" value="deferido" '+(r.status==='deferido'?'checked':'')+' onchange="recMudou()"> Deferido (a nota muda)</label>'
+      +'<div id="rc_nota_box" style="margin-top:10px;display:'+(r.status==='deferido'?'':'none')+'"><label>Nova nota (0 a '+fmt(j.banca.nota_max)+')</label><input id="rc_nota" inputmode="decimal" value="'+(r.nota==null?'':fmt(r.nota))+'"></div>'
+      +'<div style="margin-top:10px"><label>Parecer / resposta (opcional)</label><textarea id="rc_parecer" rows="6" style="width:100%">'+esc(r.parecer||'')+'</textarea></div>'
+      +'<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button onclick="recSalvar()">Salvar decisão</button>'+(r.status?'<button class="sec" onclick="recLimpar()">Apagar decisão</button>':'')+'</div>'
+      +(r.status?'<p class="hint" style="margin-top:8px">Registrado'+(r.por?' por '+esc(r.por):'')+'.</p>':'')
+      +'</div></div>';
+    $('rc_det').style.display=''; $('rc_det').scrollIntoView({behavior:'smooth'});
+  }catch(e){ (e.quieto||alert(e.message)); }
+}
+function recMudou(){ var v=(document.querySelector('input[name=rc_st]:checked')||{}).value; $('rc_nota_box').style.display = v==='deferido' ? '' : 'none'; }
+async function recSalvar(){
+  var v=(document.querySelector('input[name=rc_st]:checked')||{}).value;
+  if(!v){ alert('Escolha Deferido ou Indeferido.'); return; }
+  try{ await api('/api/redacao/sup/recurso/salvar',{texto_id:REC_ATUAL.texto_id,status:v,nota:v==='deferido'?$('rc_nota').value:'',parecer:$('rc_parecer').value}); alert('Decisão registrada.'); await recAbrir(REC_ATUAL.texto_id); await recLista(); }catch(e){ (e.quieto||alert(e.message)); }
+}
+async function recLimpar(){
+  if(!confirm('Apagar a decisão registrada para esta redação?')) return;
+  try{ await api('/api/redacao/sup/recurso/salvar',{texto_id:REC_ATUAL.texto_id,status:''}); await recAbrir(REC_ATUAL.texto_id); await recLista(); }catch(e){ (e.quieto||alert(e.message)); }
+}
+async function recLista(){
+  try{
+    var j=await api('/api/redacao/sup/recurso/lista',{});
+    $('rc_lista').innerHTML = j.recursos.length ? '<table class="t"><tr><th>Inscrição</th><th>Correção</th><th>Decisão</th><th>Nota antes</th><th>Nota após</th></tr>'
+      + j.recursos.map(function(r){ return '<tr style="cursor:pointer" onclick="recAbrir('+r.texto_id+')"><td><b>'+esc(r.codigo)+'</b></td><td>'+esc(r.titulo)+'</td><td>'+(r.status==='deferido'?'<b style="color:#0f6b41">Deferido</b>':'Indeferido')+'</td><td>'+fmt(r.antes)+'</td><td>'+(r.status==='deferido'?'<b>'+fmt(r.nota)+'</b>':fmt(r.antes))+'</td></tr>'; }).join('')+'</table>'
+      : '<p class="hint">Nenhum recurso registrado ainda.</p>';
+  }catch(e){ (e.quieto||alert(e.message)); }
+}
 async function supAbrir(id){ SUP_ID=id; mostrar('tela_sup'); await supCarregar(); }
 async function supCarregar(){
   try{

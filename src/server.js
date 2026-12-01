@@ -268,6 +268,10 @@ async function inicializarBanco() {
   await pool.query('ALTER TABLE red_bancas ADD COLUMN IF NOT EXISTS pausada BOOLEAN DEFAULT FALSE');
   // 3ª correção fica retida até a coordenação liberar (padrão: retida).
   await pool.query('ALTER TABLE red_bancas ADD COLUMN IF NOT EXISTS terceira_liberada BOOLEAN DEFAULT FALSE');
+  // Recurso contra a nota da redação: decisão registrada pela supervisão (por redação).
+  for (const col of ['rec_status TEXT', 'rec_nota NUMERIC', 'rec_parecer TEXT', 'rec_em TIMESTAMPTZ', 'rec_por INT']) {
+    await pool.query(`ALTER TABLE red_textos ADD COLUMN IF NOT EXISTS ${col}`);
+  }
   await pool.query("ALTER TABLE red_bancas ADD COLUMN IF NOT EXISTS duplas TEXT DEFAULT '[]'");
   {
     const pri = await pool.query('SELECT id FROM empresas ORDER BY id LIMIT 1');
@@ -616,7 +620,7 @@ app.get('/health', (req, res) => {
   // A versão do painel vem do próprio HTML: assim dá para saber se o painel.js
   // foi mesmo deployado, e não só o server.js.
   const mv = String(PAINEL_HTML || '').match(/PAINEL_VERSAO:(\S+)/);
-  res.json({ ok: true, banco: temBanco, asaas: temAsaas, versao: 'redacao-v11-terceira', painel: mv ? mv[1] : 'desconhecida' });
+  res.json({ ok: true, banco: temBanco, asaas: temAsaas, versao: 'redacao-v12-recursos', painel: mv ? mv[1] : 'desconhecida' });
 });
 
 function hostLimpo(req) {
@@ -4352,7 +4356,7 @@ app.get('/admin/redacao/banca/:id/resultado.csv', exigirSenha, async (req, res) 
   if (!pool) return res.status(503).send('Banco não configurado.');
   const banca = await redBanca(req.params.id);
   if (!banca) return res.status(404).send('Correção não encontrada.');
-  const tx = await pool.query('SELECT id,codigo,seq FROM red_textos WHERE banca_id=$1 ORDER BY codigo', [banca.id]);
+  const tx = await pool.query('SELECT id,codigo,seq,rec_status,rec_nota,rec_parecer FROM red_textos WHERE banca_id=$1 ORDER BY codigo', [banca.id]);
   const cs = await pool.query('SELECT c.*,p.nome AS prof FROM red_correcoes c LEFT JOIN professores p ON p.id=c.professor_id WHERE c.banca_id=$1', [banca.id]);
   const esc = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
   const num = (v) => (v == null || v === '' ? '' : String(red2(v)).replace('.', ','));
@@ -4362,7 +4366,7 @@ app.get('/admin/redacao/banca/:id/resultado.csv', exigirSenha, async (req, res) 
     banca.topicos.forEach((t) => cab.push(o + 'ª - ' + t.nome));
     cab.push(o + 'ª - nota zero (motivo)', o + 'ª - total');
   }
-  cab.push('Nota final', 'Situação');
+  cab.push('Nota final', 'Situação', 'Recurso', 'Nota do recurso', 'Parecer do recurso', 'Nota final após recurso');
   const linhas = [cab.map(esc).join(';')];
   const SIT = { concluida: 'Concluída', aguardando_3a: 'Aguardando 3ª correção', em_correcao: 'Em correção' };
   for (const t of tx.rows) {
@@ -4378,6 +4382,9 @@ app.get('/admin/redacao/banca/:id/resultado.csv', exigirSenha, async (req, res) 
     }
     const r = redFinal(l, banca.discrepancia);
     row.push(r.final == null ? '' : num(r.final), SIT[r.situacao] + (r.final === 0 ? ' — NOTA ZERO' : ''));
+    const REC = { deferido: 'Deferido', indeferido: 'Indeferido' };
+    const posRec = t.rec_status === 'deferido' && t.rec_nota != null ? Number(t.rec_nota) : r.final;
+    row.push(REC[t.rec_status] || '', t.rec_status === 'deferido' ? num(t.rec_nota) : '', t.rec_parecer || '', posRec == null ? '' : num(posRec));
     linhas.push(row.map((v, i) => (typeof v === 'number' ? v : esc(v))).join(';'));
   }
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -4452,6 +4459,70 @@ async function redHTerceira(req, res) {
 app.post('/admin/redacao/banca/:id/terceira', exigirSenha, redHTerceira);
 app.post('/api/redacao/sup/pausar', redSupComo(redHPausar, 'leitura'));
 app.post('/api/redacao/sup/terceira', redSupComo(redHTerceira, 'leitura'));
+// ---- Recursos contra a nota da redação (supervisão): busca pela inscrição, vê as correções e registra a decisão ----
+async function redSupLogin(req, res) {
+  if (!pool) { res.status(503).json({ erro: 'Indisponível.' }); return null; }
+  const p = await autenticaProfessor(req.body);
+  if (!p) { res.status(401).json({ erro: 'Sessão inválida. Entre novamente.' }); return null; }
+  if (p.trocar_senha) { res.status(403).json({ erro: 'Crie a sua senha pessoal antes de continuar.', trocar_senha: true }); return null; }
+  if (!p.supervisor) { res.status(403).json({ erro: 'Acesso só para supervisor.' }); return null; }
+  return p;
+}
+app.post('/api/redacao/sup/recurso/buscar', async (req, res) => {
+  const p = await redSupLogin(req, res); if (!p) return;
+  const q = String((req.body || {}).inscricao || '').trim().toUpperCase().replace(/_/g, '/');
+  if (q.length < 3) return res.status(400).json({ erro: 'Digite o número de inscrição (pode ser só o final, ex.: 01097).' });
+  const { rows } = await pool.query(`SELECT t.id,t.codigo,t.seq,t.banca_id,b.titulo FROM red_textos t JOIN red_bancas b ON b.id=t.banca_id
+    WHERE b.empresa_id IS NOT DISTINCT FROM $1 AND upper(t.codigo) LIKE $2 ORDER BY t.codigo LIMIT 20`, [p.empresa_id, '%' + q + '%']);
+  res.json({ achados: rows });
+});
+app.post('/api/redacao/sup/recurso/abrir', async (req, res) => {
+  const p = await redSupLogin(req, res); if (!p) return;
+  const id = parseInt((req.body || {}).texto_id) || 0;
+  const t = (await pool.query(`SELECT t.*, b.empresa_id FROM red_textos t JOIN red_bancas b ON b.id=t.banca_id WHERE t.id=$1`, [id])).rows[0];
+  if (!t || (t.empresa_id || null) !== (p.empresa_id || null)) return res.status(404).json({ erro: 'Redação não encontrada.' });
+  const banca = await redBanca(t.banca_id);
+  const cs = (await pool.query('SELECT c.*,pr.nome AS prof FROM red_correcoes c LEFT JOIN professores pr ON pr.id=c.professor_id WHERE c.texto_id=$1 ORDER BY c.ordem', [id])).rows;
+  const r = redFinal(cs, banca.discrepancia);
+  const quem = t.rec_por ? (await pool.query('SELECT nome FROM professores WHERE id=$1', [t.rec_por])).rows[0] : null;
+  res.json({ texto_id: t.id, codigo: t.codigo, seq: t.seq, banca: { id: banca.id, titulo: banca.titulo, nota_max: banca.nota_max, topicos: banca.topicos },
+    imagem: t.imagem ? ('data:' + (t.mime || 'image/jpeg') + ';base64,' + t.imagem.toString('base64')) : null,
+    correcoes: cs.map((c) => { let n = {}; try { n = JSON.parse(c.notas || '{}'); } catch {} return { ordem: c.ordem, prof: c.prof, status: c.status, total: c.total == null ? null : Number(c.total), zero_motivo: c.zero_motivo, notas: n }; }),
+    final: r.final, situacao: r.situacao,
+    recurso: { status: t.rec_status || '', nota: t.rec_nota == null ? null : Number(t.rec_nota), parecer: t.rec_parecer || '', em: t.rec_em, por: quem ? quem.nome : null } });
+});
+app.post('/api/redacao/sup/recurso/salvar', async (req, res) => {
+  const p = await redSupLogin(req, res); if (!p) return;
+  const b = req.body || {};
+  const id = parseInt(b.texto_id) || 0;
+  const t = (await pool.query(`SELECT t.id, t.banca_id, b.empresa_id FROM red_textos t JOIN red_bancas b ON b.id=t.banca_id WHERE t.id=$1`, [id])).rows[0];
+  if (!t || (t.empresa_id || null) !== (p.empresa_id || null)) return res.status(404).json({ erro: 'Redação não encontrada.' });
+  const st = String(b.status || '');
+  if (st === '') { await pool.query('UPDATE red_textos SET rec_status=NULL,rec_nota=NULL,rec_parecer=NULL,rec_em=NULL,rec_por=NULL WHERE id=$1', [id]); return res.json({ ok: true }); }
+  if (!['deferido', 'indeferido'].includes(st)) return res.status(400).json({ erro: 'Escolha Deferido ou Indeferido.' });
+  const banca = await redBanca(t.banca_id);
+  let nota = null;
+  if (st === 'deferido') {
+    nota = Number(String(b.nota == null ? '' : b.nota).replace(',', '.'));
+    if (!isFinite(nota) || String(b.nota).trim() === '' || nota < 0 || nota > banca.nota_max) return res.status(400).json({ erro: 'Informe a nova nota (de 0 a ' + banca.nota_max + ').' });
+    nota = red2(nota);
+  }
+  await pool.query('UPDATE red_textos SET rec_status=$1,rec_nota=$2,rec_parecer=$3,rec_em=now(),rec_por=$4 WHERE id=$5',
+    [st, nota, String(b.parecer || '').trim().slice(0, 4000), p.id, id]);
+  res.json({ ok: true });
+});
+app.post('/api/redacao/sup/recurso/lista', async (req, res) => {
+  const p = await redSupLogin(req, res); if (!p) return;
+  const { rows } = await pool.query(`SELECT t.id,t.codigo,t.seq,t.rec_status,t.rec_nota,t.rec_em,b.titulo,b.id banca_id,b.discrepancia FROM red_textos t JOIN red_bancas b ON b.id=t.banca_id
+    WHERE b.empresa_id IS NOT DISTINCT FROM $1 AND t.rec_status IS NOT NULL ORDER BY b.titulo, t.codigo`, [p.empresa_id]);
+  const out = [];
+  for (const r of rows) {
+    const cs = (await pool.query('SELECT ordem,status,total FROM red_correcoes WHERE texto_id=$1', [r.id])).rows;
+    const f = redFinal(cs, Number(r.discrepancia));
+    out.push({ texto_id: r.id, codigo: r.codigo, seq: r.seq, titulo: r.titulo, status: r.rec_status, nota: r.rec_nota == null ? null : Number(r.rec_nota), antes: f.final });
+  }
+  res.json({ recursos: out });
+});
 app.post('/api/redacao/sup/atribuir', async (req, res) => {
   const x = await redSupBanca(req, res); if (!x) return;
   const { p, banca } = x;
