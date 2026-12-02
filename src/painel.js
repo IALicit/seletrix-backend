@@ -1,5 +1,5 @@
 // Painel administrativo do Seletrix (HTML servido em /admin)
-module.exports = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><!-- PAINEL_VERSAO:painel-v47-busca-num -->
+module.exports = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><!-- PAINEL_VERSAO:painel-v48-recurso-questao -->
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Seletrix · Painel</title>
 <link rel="icon" href="/logo.png" type="image/png">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
@@ -486,6 +486,8 @@ module.exports = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
         <div><label>Nome da fase</label><input id="rf_nome" placeholder="Ex.: Recurso — Gabarito Preliminar"></div>
         <div><label>Abertura</label><input id="rf_abertura" type="datetime-local"></div>
         <div><label>Fechamento</label><input id="rf_fechamento" type="datetime-local"></div>
+        <div><label>Tipo de recurso</label><label style="display:flex;gap:8px;align-items:center;font-weight:400"><input type="checkbox" id="rf_por_questao" style="width:auto"> Recurso por questão (gabarito)</label><div class="hint">Marcado: o candidato informa a questão e só pode mandar <b>1 recurso por questão</b>. Desmarcado: só <b>1 recurso por fase</b>.</div></div>
+        <div><label>Nº de questões da prova (opcional)</label><input id="rf_num_q" type="number" min="1" placeholder="Ex.: 60"><div class="hint">Limita o número de questão que o candidato pode digitar.</div></div>
         <div><label>Divulgar respostas em</label><input id="rf_divulgacao" type="datetime-local"><div class="hint">Até esta data o candidato vê só "Em análise". Em branco = só aparece quando você clicar em "Publicar respostas".</div></div>
       </div>
       <div style="margin-top:12px;display:flex;gap:10px"><button onclick="salvarFase()">Salvar fase</button><button class="sec" onclick="limparFase()">Limpar</button></div>
@@ -2149,14 +2151,14 @@ module.exports = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
     limparFase(); $('rec_fases_lista').innerHTML=''; $('rec_lista').innerHTML='<p class="hint">Selecione um concurso.</p>';
   }
   function usarSugestao(i){ $('rf_nome').value=REC_SUGEST[i]; }
-  function limparFase(){ $('rf_id').value=''; $('rf_nome').value=''; $('rf_abertura').value=''; $('rf_fechamento').value=''; $('rf_divulgacao').value=''; }
+  function limparFase(){ $('rf_id').value=''; $('rf_nome').value=''; $('rf_abertura').value=''; $('rf_fechamento').value=''; $('rf_divulgacao').value=''; $('rf_por_questao').checked=false; $('rf_num_q').value=''; }
   async function carregarFases(){
     if(!$('rec_concurso').value){ $('rec_fases_lista').innerHTML=''; return; }
     var d=await (await fetch('/admin/recurso-fases.json?concurso='+$('rec_concurso').value)).json();
     var rot={antes:'⏳ Não aberta',aberto:'🟢 Aberta',depois:'🔒 Encerrada',indefinido:'⚠️ Sem prazo definido'};
     $('rec_f_fase').innerHTML='<option value="">Todas as fases</option>'+d.fases.map(function(f){return '<option value="'+f.id+'">'+esc(f.nome)+'</option>';}).join('');
     $('rec_fases_lista').innerHTML = d.fases.length ? d.fases.map(function(f){
-      return '<div class="card" style="margin-bottom:8px"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><div><b>'+esc(f.nome)+'</b> <span class="tag on">'+rot[f.status]+'</span><div class="hint">'+(f.abertura?fmtDTcurto(f.abertura):'—')+' até '+(f.fechamento?fmtDTcurto(f.fechamento):'—')+' · '+f.total+' recurso(s), '+f.pendentes+' sem resposta</div>'
+      return '<div class="card" style="margin-bottom:8px"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><div><b>'+esc(f.nome)+'</b> <span class="tag on">'+rot[f.status]+'</span> <span class="tag">'+(f.por_questao?('1 recurso por questão'+(f.num_questoes?(' · '+f.num_questoes+' questões'):'')):'1 recurso por fase')+'</span><div class="hint">'+(f.abertura?fmtDTcurto(f.abertura):'—')+' até '+(f.fechamento?fmtDTcurto(f.fechamento):'—')+' · '+f.total+' recurso(s), '+f.pendentes+' sem resposta</div>'
         +'<div style="margin-top:4px">'+(f.divulgada?'<span class="tag on">👁️ Respostas visíveis aos candidatos</span>':(f.divulgacao?'<span class="tag">🙈 Respostas ocultas · divulgação programada para '+fmtDTcurto(f.divulgacao)+'</span>':'<span class="tag">🙈 Respostas ocultas aos candidatos</span>'))+'</div></div><div class="row-actions">'
         +(f.divulgada?'<button class="sec" onclick="divulgarFase('+f.id+',\\'ocultar\\')">Ocultar respostas</button>':'<button class="mini" onclick="divulgarFase('+f.id+',\\'agora\\','+f.pendentes+')">Publicar respostas agora</button>')
         +'<button class="mini" onclick="editarFase('+f.id+')">Editar</button><button class="del" onclick="delFase('+f.id+')">Excluir</button></div></div></div>';
@@ -2164,11 +2166,11 @@ module.exports = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
     REC_FASES=d.fases;
   }
   var REC_FASES=[];
-  function editarFase(id){ var f=REC_FASES.find(function(x){return x.id===id;}); if(!f)return; $('rf_id').value=f.id; $('rf_nome').value=f.nome; $('rf_abertura').value=f.abertura||''; $('rf_fechamento').value=f.fechamento||''; $('rf_divulgacao').value=f.divulgacao||''; window.scrollTo({top:0,behavior:'smooth'}); }
+  function editarFase(id){ var f=REC_FASES.find(function(x){return x.id===id;}); if(!f)return; $('rf_id').value=f.id; $('rf_nome').value=f.nome; $('rf_abertura').value=f.abertura||''; $('rf_fechamento').value=f.fechamento||''; $('rf_divulgacao').value=f.divulgacao||''; $('rf_por_questao').checked=!!f.por_questao; $('rf_num_q').value=f.num_questoes||''; window.scrollTo({top:0,behavior:'smooth'}); }
   async function salvarFase(){
     if(!$('rec_concurso').value){alert('Selecione o concurso.');return;}
     if(!$('rf_nome').value.trim()){alert('Informe o nome da fase.');return;}
-    var body={id:$('rf_id').value||undefined, concurso_id:$('rec_concurso').value, nome:$('rf_nome').value, abertura:$('rf_abertura').value, fechamento:$('rf_fechamento').value, divulgacao:$('rf_divulgacao').value};
+    var body={id:$('rf_id').value||undefined, concurso_id:$('rec_concurso').value, nome:$('rf_nome').value, abertura:$('rf_abertura').value, fechamento:$('rf_fechamento').value, divulgacao:$('rf_divulgacao').value, por_questao:$('rf_por_questao').checked, num_questoes:$('rf_num_q').value};
     var r=await fetch('/admin/recurso-fase',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     var j=await r.json(); if(!r.ok){alert(j.erro||'Erro');return;}
     limparFase(); carregarFases();
@@ -2193,7 +2195,7 @@ module.exports = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
     $('rec_lista').innerHTML = d.recursos.length ? d.recursos.map(function(r){
       var anexo=r.tem_anexo?' · <a href="/admin/recurso/'+r.id+'/anexo" target="_blank" style="color:var(--azul)">📎 anexo</a>':'';
       return '<div class="card" style="margin-bottom:10px">'
-        +'<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><div><b>'+esc(r.candidato)+'</b> <span class="hint">('+esc(r.protocolo||'')+')</span><div class="hint">'+esc(r.fase_nome||'—')+anexo+'</div></div><span class="tag on">'+rot[r.status]+'</span></div>'
+        +'<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><div><b>'+esc(r.candidato)+'</b> <span class="hint">('+esc(r.protocolo||'')+')</span><div class="hint">'+esc(r.fase_nome||'—')+(r.questao?(' · <b>Questão '+r.questao+'</b>'):'')+anexo+(r.repeticoes>1?(' · <span style="color:#b00;font-weight:700">⚠ repetido ('+r.repeticoes+' recursos iguais deste candidato)</span>'):'')+'</div></div><span class="tag on">'+rot[r.status]+'</span></div>'
         +'<div style="margin:8px 0;white-space:pre-wrap;background:var(--papel,#f4f7f9);padding:10px;border-radius:8px">'+esc(r.texto)+'</div>'
         +'<div class="grid2"><div><label>Resposta da banca</label><textarea id="resp_'+r.id+'" rows="2">'+esc(r.resposta||'')+'</textarea></div></div>'
         + recAnexoBloco(r)

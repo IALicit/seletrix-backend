@@ -231,6 +231,14 @@ async function inicializarBanco() {
   }
   // Divulgação das respostas dos recursos, por fase: o candidato só vê a resposta a partir desta data/hora.
   // Na criação da coluna, fases já sem recurso pendente ficam divulgadas (como já estavam); as demais ficam ocultas.
+  // Recurso por questão: o candidato informa a questão e só pode mandar UM recurso por questão (nas demais fases, um por fase).
+  const temPQ = await pool.query("SELECT 1 FROM information_schema.columns WHERE table_name='recurso_fases' AND column_name='por_questao'");
+  if (!temPQ.rows.length) {
+    await pool.query('ALTER TABLE recurso_fases ADD COLUMN IF NOT EXISTS por_questao BOOLEAN DEFAULT FALSE');
+    await pool.query("UPDATE recurso_fases SET por_questao=TRUE WHERE nome ILIKE '%gabarito%' OR nome ILIKE '%quest%'");
+  }
+  await pool.query('ALTER TABLE recurso_fases ADD COLUMN IF NOT EXISTS num_questoes INT');
+  await pool.query('ALTER TABLE recursos ADD COLUMN IF NOT EXISTS questao INT');
   const temDiv = await pool.query("SELECT 1 FROM information_schema.columns WHERE table_name='recurso_fases' AND column_name='divulgacao'");
   if (!temDiv.rows.length) {
     await pool.query('ALTER TABLE recurso_fases ADD COLUMN IF NOT EXISTS divulgacao TEXT');
@@ -620,7 +628,7 @@ app.get('/health', (req, res) => {
   // A versão do painel vem do próprio HTML: assim dá para saber se o painel.js
   // foi mesmo deployado, e não só o server.js.
   const mv = String(PAINEL_HTML || '').match(/PAINEL_VERSAO:(\S+)/);
-  res.json({ ok: true, banco: temBanco, asaas: temAsaas, versao: 'redacao-v12-recursos', painel: mv ? mv[1] : 'desconhecida' });
+  res.json({ ok: true, banco: temBanco, asaas: temAsaas, versao: 'recursos-por-questao-v1', painel: mv ? mv[1] : 'desconhecida' });
 });
 
 function hostLimpo(req) {
@@ -1006,12 +1014,12 @@ app.post('/api/candidato/login', async (req, res) => {
   const agora = agoraBR();
   const fasesPorConc = {};
   if (concIds.length) {
-    const f = await pool.query('SELECT id, concurso_id, nome, abertura, fechamento FROM recurso_fases WHERE concurso_id = ANY($1::int[]) ORDER BY id', [concIds]);
-    f.rows.forEach((x) => { const c = calcFase(x.abertura, x.fechamento, agora); (fasesPorConc[x.concurso_id] = fasesPorConc[x.concurso_id] || []).push({ id: x.id, nome: x.nome, abertura: x.abertura, fechamento: x.fechamento, status: c.status, pode: c.pode }); });
+    const f = await pool.query('SELECT id, concurso_id, nome, abertura, fechamento, por_questao, num_questoes FROM recurso_fases WHERE concurso_id = ANY($1::int[]) ORDER BY id', [concIds]);
+    f.rows.forEach((x) => { const c = calcFase(x.abertura, x.fechamento, agora); (fasesPorConc[x.concurso_id] = fasesPorConc[x.concurso_id] || []).push({ id: x.id, nome: x.nome, abertura: x.abertura, fechamento: x.fechamento, status: c.status, pode: c.pode, por_questao: !!x.por_questao, num_questoes: x.num_questoes }); });
   }
   const recursosPorCand = {};
   if (ids.length) {
-    const rc = await pool.query(`SELECT r.id, r.candidato_id, r.texto, r.status, r.resposta, r.criado_em, r.anexo_nome, (r.anexo_dados IS NOT NULL) AS tem_anexo,
+    const rc = await pool.query(`SELECT r.id, r.candidato_id, r.fase_id, r.questao, r.texto, r.status, r.resposta, r.criado_em, r.anexo_nome, (r.anexo_dados IS NOT NULL) AS tem_anexo,
       r.resp_anexo_nome, (r.resp_anexo_dados IS NOT NULL) AS tem_resp_anexo, f.nome AS fase_nome, f.divulgacao
       FROM recursos r LEFT JOIN recurso_fases f ON f.id=r.fase_id WHERE r.candidato_id = ANY($1::int[]) ORDER BY r.id DESC`, [ids]);
     rc.rows.forEach((x) => {
@@ -1559,6 +1567,13 @@ app.post('/api/candidato/recurso', async (req, res) => {
   if (!cf.pode) return res.status(403).json({ erro: 'O prazo desta fase de recurso não está aberto.' });
   const texto = String(b.texto || '').trim();
   if (texto.length < 5) return res.status(400).json({ erro: 'Escreva o texto do recurso.' });
+  const fz = fase.rows[0];
+  let questao = null;
+  if (fz.por_questao) {
+    questao = parseInt(b.questao);
+    const maxQ = parseInt(fz.num_questoes) || 200;
+    if (!questao || questao < 1 || questao > maxQ) return res.status(400).json({ erro: 'Informe o número da questão' + (fz.num_questoes ? ' (de 1 a ' + maxQ + ')' : '') + '.' });
+  }
   let mime = null, buf = null, nome = null;
   if (b.dataBase64) {
     buf = decodeB64(b.dataBase64);
@@ -1568,8 +1583,21 @@ app.post('/api/candidato/recurso', async (req, res) => {
     if (buf.length > 5 * 1024 * 1024) return res.status(400).json({ erro: 'Anexo muito grande (máx. 5 MB).' });
     nome = String(b.filename || 'anexo').slice(0, 200);
   }
-  await pool.query('INSERT INTO recursos (concurso_id,fase_id,candidato_id,texto,anexo_mime,anexo_dados,anexo_nome) VALUES ($1,$2,$3,$4,$5,$6,$7)',
-    [cand.rows[0].concurso_id, fase.rows[0].id, cand.rows[0].id, texto.slice(0, 5000), mime, buf, nome]);
+  // Um recurso por questão (fase por questão) ou um por fase. Trava por candidato para evitar envio duplo simultâneo.
+  const cli = await pool.connect();
+  try {
+    await cli.query('BEGIN');
+    await cli.query('SELECT pg_advisory_xact_lock(424242, $1)', [cand.rows[0].id]);
+    const ja = await cli.query('SELECT id FROM recursos WHERE candidato_id=$1 AND fase_id=$2' + (fz.por_questao ? ' AND questao=$3' : ''),
+      fz.por_questao ? [cand.rows[0].id, fz.id, questao] : [cand.rows[0].id, fz.id]);
+    if (ja.rows.length) {
+      await cli.query('ROLLBACK');
+      return res.status(409).json({ erro: fz.por_questao ? ('Você já enviou recurso para a questão ' + questao + ' nesta fase. Só é permitido um recurso por questão.') : 'Você já enviou um recurso nesta fase. Só é permitido um recurso por fase.' });
+    }
+    await cli.query('INSERT INTO recursos (concurso_id,fase_id,candidato_id,texto,anexo_mime,anexo_dados,anexo_nome,questao) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+      [cand.rows[0].concurso_id, fz.id, cand.rows[0].id, texto.slice(0, 5000), mime, buf, nome, questao]);
+    await cli.query('COMMIT');
+  } catch (e) { await cli.query('ROLLBACK').catch(() => {}); throw e; } finally { cli.release(); }
   res.json({ ok: true });
 });
 app.get('/api/candidato/recurso/:id/anexo', async (req, res) => {
@@ -1597,7 +1625,7 @@ app.get('/api/candidato/recurso/:id/resposta-anexo', async (req, res) => {
 app.get('/admin/recurso-fases.json', exigirSenha, async (req, res) => {
   if (!pool) return res.json({ fases: [] });
   const cid = parseInt(req.query.concurso) || 0;
-  const { rows } = await pool.query(`SELECT f.id,f.nome,f.abertura,f.fechamento,f.divulgacao,
+  const { rows } = await pool.query(`SELECT f.id,f.nome,f.abertura,f.fechamento,f.divulgacao,f.por_questao,f.num_questoes,
       (SELECT count(*) FROM recursos r WHERE r.fase_id=f.id)::int AS total,
       (SELECT count(*) FROM recursos r WHERE r.fase_id=f.id AND r.status='pendente')::int AS pendentes
     FROM recurso_fases f WHERE f.concurso_id=$1 ORDER BY f.id`, [cid]);
@@ -1614,8 +1642,9 @@ app.post('/admin/recurso-fase', exigirSenha, async (req, res) => {
   if (!cid) return res.status(400).json({ erro: 'Selecione o concurso.' });
   if (!nome) return res.status(400).json({ erro: 'Informe o nome da fase.' });
   const dv = String(b.divulgacao || '').trim().slice(0, 16) || null;
-  if (b.id) { await pool.query('UPDATE recurso_fases SET nome=$1,abertura=$2,fechamento=$3,divulgacao=$4 WHERE id=$5', [nome, ab, fe, dv, b.id]); return res.json({ ok: true, id: b.id }); }
-  const r = await pool.query('INSERT INTO recurso_fases (concurso_id,nome,abertura,fechamento,divulgacao) VALUES ($1,$2,$3,$4,$5) RETURNING id', [cid, nome, ab, fe, dv]);
+  const pq = !!b.por_questao; const nq = parseInt(b.num_questoes) || null;
+  if (b.id) { await pool.query('UPDATE recurso_fases SET nome=$1,abertura=$2,fechamento=$3,divulgacao=$4,por_questao=$5,num_questoes=$6 WHERE id=$7', [nome, ab, fe, dv, pq, nq, b.id]); return res.json({ ok: true, id: b.id }); }
+  const r = await pool.query('INSERT INTO recurso_fases (concurso_id,nome,abertura,fechamento,divulgacao,por_questao,num_questoes) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id', [cid, nome, ab, fe, dv, pq, nq]);
   res.json({ ok: true, id: r.rows[0].id });
 });
 // Publica agora (todas as respostas da fase de uma vez) ou volta a ocultar.
@@ -1640,9 +1669,11 @@ app.get('/admin/recursos.json', exigirSenha, async (req, res) => {
   const { rows } = await pool.query(`SELECT r.id, r.texto, r.status, r.resposta, r.criado_em, r.respondido_em, r.anexo_nome, (r.anexo_dados IS NOT NULL) AS tem_anexo,
       r.resp_anexo_nome, (r.resp_anexo_dados IS NOT NULL) AS tem_resp_anexo,
       r.candidato_id, (k.cartao_dados IS NOT NULL) AS tem_cartao,
-      k.nome AS candidato, k.cpf, k.protocolo, f.nome AS fase_nome
+      k.nome AS candidato, k.cpf, k.protocolo, f.nome AS fase_nome, r.questao, r.fase_id,
+      (SELECT count(*) FROM recursos r2 WHERE r2.candidato_id=r.candidato_id AND r2.fase_id=r.fase_id
+         AND (CASE WHEN f.por_questao THEN r2.questao IS NOT DISTINCT FROM r.questao ELSE TRUE END))::int AS repeticoes
     FROM recursos r JOIN candidatos k ON k.id=r.candidato_id LEFT JOIN recurso_fases f ON f.id=r.fase_id
-    WHERE r.concurso_id=$1${filtro} ORDER BY r.id DESC`, params);
+    WHERE r.concurso_id=$1${filtro} ORDER BY r.questao NULLS LAST, r.id DESC`, params);
   res.json({ recursos: rows });
 });
 app.post('/admin/recurso/:id/responder', exigirSenha, async (req, res) => {
@@ -2135,7 +2166,7 @@ app.get('/admin/recursos/anexos.zip', exigirSenha, async (req, res) => {
   if (req.query.fase) { params.push(parseInt(req.query.fase)); filtro += ' AND r.fase_id=$' + params.length; }
   if (req.query.status) { params.push(String(req.query.status)); filtro += ' AND r.status=$' + params.length; }
   const { rows } = await pool.query(`SELECT r.id, r.texto, r.status, r.criado_em, r.anexo_nome, r.anexo_mime, (r.anexo_dados IS NOT NULL) tem_anexo,
-      k.nome, k.cpf, k.protocolo, k.cargo, f.nome AS fase_nome
+      k.nome, k.cpf, k.protocolo, k.cargo, f.nome AS fase_nome, r.questao
     FROM recursos r JOIN candidatos k ON k.id=r.candidato_id LEFT JOIN recurso_fases f ON f.id=r.fase_id
     WHERE r.concurso_id=$1${filtro} ORDER BY k.nome, r.id`, params);
   if (!rows.length) return res.status(404).send('Nenhum recurso encontrado.');
@@ -2145,11 +2176,11 @@ app.get('/admin/recursos/anexos.zip', exigirSenha, async (req, res) => {
   res.setHeader('Content-Disposition', dispo('attachment', nomeZip));
   const zip = criarZip(res);
   const esc = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
-  const lista = [['Recurso nº', 'Candidato', 'CPF', 'Protocolo', 'Cargo', 'Fase', 'Enviado em', 'Situação', 'Anexo', 'Texto'].map(esc).join(';')];
+  const lista = [['Recurso nº', 'Candidato', 'CPF', 'Protocolo', 'Cargo', 'Fase', 'Questão', 'Enviado em', 'Situação', 'Anexo', 'Texto'].map(esc).join(';')];
   for (const r of rows) {
     const pasta = zipNomeLimpo(r.nome) + (r.protocolo ? ' - ' + zipNomeLimpo(r.protocolo) : '') + '/';
     const quando = r.criado_em ? new Date(r.criado_em).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '';
-    const txt = 'Recurso nº ' + r.id + '\r\nCandidato: ' + r.nome + '\r\nCPF: ' + (r.cpf || '') + '\r\nCargo: ' + (r.cargo || '') + '\r\nFase: ' + (r.fase_nome || '')
+    const txt = 'Recurso nº ' + r.id + '\r\nCandidato: ' + r.nome + '\r\nCPF: ' + (r.cpf || '') + '\r\nCargo: ' + (r.cargo || '') + '\r\nFase: ' + (r.fase_nome || '') + (r.questao ? '\r\nQuestão: ' + r.questao : '')
       + '\r\nEnviado em: ' + quando + '\r\n\r\n' + String(r.texto || '').replace(/\r?\n/g, '\r\n');
     await zip.add(pasta + 'recurso ' + r.id + ' - texto.txt', Buffer.from('\ufeff' + txt, 'utf8'));
     let nomeAnexo = '';
@@ -2161,7 +2192,7 @@ app.get('/admin/recursos/anexos.zip', exigirSenha, async (req, res) => {
       nomeAnexo = 'recurso ' + r.id + ' - ' + base;
       await zip.add(pasta + nomeAnexo, a.rows[0].anexo_dados);
     }
-    lista.push([r.id, r.nome, r.cpf, r.protocolo, r.cargo, r.fase_nome, quando, r.status, nomeAnexo || '(sem anexo)', r.texto].map(esc).join(';'));
+    lista.push([r.id, r.nome, r.cpf, r.protocolo, r.cargo, r.fase_nome, r.questao || '', quando, r.status, nomeAnexo || '(sem anexo)', r.texto].map(esc).join(';'));
   }
   await zip.add('lista de recursos.csv', Buffer.from('\ufeff' + lista.join('\r\n'), 'utf8'));
   await zip.fim();
