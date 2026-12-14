@@ -77,6 +77,15 @@
   }
   @media(max-width:560px){.hero h1{font-size:2rem}.recursos{grid-template-columns:1fr}.btn-h{width:100%;justify-content:center;white-space:normal;text-align:center}.pontos,.marca-agua{display:none}.hero-in{padding:34px 18px 40px}.wrap{padding:34px 16px 50px}}
 
+  /* foto do modelo (já traz os destaques); no celular entram os blocos em HTML */
+  .hero-foto{position:absolute;top:0;right:0;bottom:0;width:44%;z-index:1;
+    background:url('/hero-seletrix.jpg') 22% center/cover no-repeat;
+    -webkit-mask-image:linear-gradient(90deg,transparent 0,#000 9%);mask-image:linear-gradient(90deg,transparent 0,#000 9%)}
+  @media(min-width:961px){.visual{visibility:hidden}}
+  @media(max-width:960px){.hero-foto{display:none}}
+  @media(max-width:1300px){.pontos{display:none}}
+  @media(min-width:961px){.hero-in>div:first-child{max-width:640px}}
+
   /* conteúdo */
   .conteudo-bg{position:relative;overflow:hidden}
   .conteudo-bg::before{content:"";position:absolute;right:-120px;bottom:-120px;width:360px;height:360px;border-radius:50%;
@@ -144,6 +153,7 @@
 </header>
 
 <section class="hero">
+  <div class="hero-foto" role="img" aria-label="Candidato preenchendo a folha de respostas"></div>
   <div class="pontos"></div>
   <div class="hero-in">
     <div>
