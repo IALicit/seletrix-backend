@@ -1,5 +1,5 @@
 // Painel administrativo do Seletrix (HTML servido em /admin)
-module.exports = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><!-- PAINEL_VERSAO:painel-v50-usuarios-empresa -->
+module.exports = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><!-- PAINEL_VERSAO:painel-v51-login -->
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Seletrix · Painel</title>
 <link rel="icon" href="/logo.png" type="image/png">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
@@ -73,6 +73,7 @@ module.exports = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
   <div style="display:flex;align-items:center;gap:12px">
     <select id="empresa_sel" onchange="trocarEmpresa()" style="width:auto;min-width:190px;padding:8px 10px"></select>
     <a class="link-topo" id="hdr_site" href="/" target="_blank">Ver site público ↗</a>
+    <a class="link-topo" href="/admin/logout" title="Sair do painel">Sair ⏻</a>
   </div>
 </header>
 <div class="tabs">
@@ -924,6 +925,8 @@ module.exports = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
   </div>
 </div>
 <script>
+  // Sessão expirada: qualquer chamada que volte 401 leva para a tela de login.
+  (function(){ var f=window.fetch; window.fetch=function(){ return f.apply(this,arguments).then(function(r){ if(r.status===401){ location.href='/admin/login?next='+encodeURIComponent(location.pathname+location.search); } return r; }); }; })();
   const $ = (id) => document.getElementById(id);
   let CONCURSOS = [], cargosEdit = [], tiposEdit = [], INSCRITOS = [];
   document.querySelectorAll('.tab').forEach(t => t.onclick = () => {

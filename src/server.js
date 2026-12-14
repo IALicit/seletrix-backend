@@ -1845,6 +1845,8 @@ async function admTabela() {
     empresa_id INT, ativo BOOLEAN DEFAULT TRUE, criado_em TIMESTAMPTZ DEFAULT now(), ultimo_acesso TIMESTAMPTZ)`);
 }
 async function identificarAdmin(req) {
+  const porCookie = await adminPorCookie(req).catch(() => null);
+  if (porCookie) return porCookie;
   const senha = process.env.ADMIN_PASSWORD;
   const [, b64] = (req.headers.authorization || '').split(' ');
   const txt = Buffer.from(b64 || '', 'base64').toString();
@@ -1955,11 +1957,125 @@ async function escopoEmpresa(req, u) {
   }
   return true;
 }
+// ---- Login do painel: tela própria + sessão por cookie (substitui a janelinha do navegador) ----
+function lerCookie(req, nome) {
+  const m = String(req.headers.cookie || '').split(/;\s*/).find((c) => c.startsWith(nome + '='));
+  return m ? decodeURIComponent(m.slice(nome.length + 1)) : '';
+}
+const ADM_COOKIE = 'slx_adm';
+async function sessTabela() {
+  await pool.query(`CREATE TABLE IF NOT EXISTS admin_sessoes (token TEXT PRIMARY KEY, master BOOLEAN, usuario_id INT,
+    criado_em TIMESTAMPTZ DEFAULT now(), expira_em TIMESTAMPTZ)`);
+}
+const cacheSess = new Map();
+async function adminPorCookie(req) {
+  const tk = lerCookie(req, ADM_COOKIE);
+  if (!tk || !pool) return null;
+  const c = cacheSess.get(tk); if (c && c.ate > Date.now()) return c.usuario;
+  await sessTabela(); await admTabela();
+  const q = await pool.query(`SELECT s.master, u.id, u.nome, u.login, u.empresa_id, u.ativo FROM admin_sessoes s
+      LEFT JOIN admin_usuarios u ON u.id=s.usuario_id WHERE s.token=$1 AND s.expira_em > now()`, [tk]);
+  const r = q.rows[0]; if (!r) return null;
+  let usuario = null;
+  if (r.master) usuario = { master: true, nome: 'Administrador geral', empresa_id: null };
+  else if (r.id && r.ativo && r.empresa_id) usuario = { master: false, id: r.id, nome: r.nome || r.login, login: r.login, empresa_id: r.empresa_id };
+  if (usuario) cacheSess.set(tk, { ate: Date.now() + 60e3, usuario });
+  return usuario;
+}
+const loginTentativas = new Map();
+function paginaLogin(emp, erro, next, usuario) {
+  const nome = emp ? emp.nome : 'Seletrix';
+  const logo = emp && emp.tem_logo ? '/empresa/' + emp.id + '/logo' : '/logo.png';
+  const e = escapeHtml;
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Entrar — Painel ${e(nome)}</title><link rel="icon" href="${e(logo)}">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--navy:#0b3a5e;--navy2:#0a2f4d;--ouro:#c8a94b;--linha:#dbe4ec;--txt:#16242f;--suave:#5b7183}
+*{box-sizing:border-box;margin:0;padding:0;font-family:'Inter',-apple-system,Segoe UI,Roboto,Arial,sans-serif}
+body{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px 16px;color:var(--txt);
+ background:radial-gradient(circle at 20% 10%,rgba(200,169,75,.18),transparent 40%),linear-gradient(135deg,var(--navy),var(--navy2))}
+.box{width:100%;max-width:400px;background:#fff;border-radius:18px;box-shadow:0 24px 60px rgba(0,0,0,.28);overflow:hidden}
+.faixa{height:5px;background:linear-gradient(90deg,var(--navy),var(--ouro))}
+.in{padding:34px 32px 28px}
+.marca{display:flex;align-items:center;gap:12px;margin-bottom:26px}
+.marca img{width:46px;height:46px;object-fit:contain;border-radius:10px}
+.marca b{display:block;font-size:1.15rem;color:var(--navy)}
+.marca span{font-size:.72rem;letter-spacing:.12em;text-transform:uppercase;color:var(--suave)}
+h1{font-size:1.25rem;margin-bottom:4px}
+p.sub{color:var(--suave);font-size:.9rem;margin-bottom:22px}
+label{display:block;font-size:.8rem;font-weight:600;color:#33454f;margin:14px 0 6px}
+input{width:100%;padding:12px 14px;font-size:1rem;border:1.5px solid var(--linha);border-radius:10px;outline:none;transition:.15s}
+input:focus{border-color:var(--navy);box-shadow:0 0 0 3px rgba(11,58,94,.12)}
+.senha{position:relative}.senha button{position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--suave);font-size:.8rem;font-weight:600;cursor:pointer;padding:6px}
+.entrar{margin-top:22px;width:100%;padding:13px;border:none;border-radius:10px;background:var(--navy);color:#fff;font-size:1rem;font-weight:700;cursor:pointer}
+.entrar:hover{background:#0d4775}
+.erro{margin-top:16px;background:#fdecec;color:#a12626;border:1px solid #f3c6c6;padding:10px 12px;border-radius:10px;font-size:.88rem}
+.rod{text-align:center;color:var(--suave);font-size:.78rem;margin-top:22px}
+</style></head><body>
+<div class="box"><div class="faixa"></div><div class="in">
+<div class="marca"><img src="${e(logo)}" alt=""><div><b>${e(nome)}</b><span>Painel de Gestão</span></div></div>
+<h1>Entrar no painel</h1><p class="sub">Use o usuário e a senha fornecidos para você.</p>
+<form method="post" action="/admin/login" autocomplete="on">
+<input type="hidden" name="next" value="${e(next || '/admin')}">
+<label for="u">Usuário</label><input id="u" name="usuario" autocomplete="username" required ${usuario ? 'value="' + e(usuario) + '"' : 'autofocus'}>
+<label for="s">Senha</label><div class="senha"><input id="s" name="senha" type="password" autocomplete="current-password" required>
+<button type="button" onclick="var i=document.getElementById('s');i.type=i.type==='password'?'text':'password';this.textContent=i.type==='password'?'Mostrar':'Ocultar'">Mostrar</button></div>
+<button class="entrar" type="submit">Entrar</button>
+${erro ? '<div class="erro">' + e(erro) + '</div>' : ''}
+</form>
+<div class="rod">© ${new Date().getFullYear()} ${e(nome)}</div>
+</div></div></body></html>`;
+}
+function proximoSeguro(n) { n = String(n || ''); return /^\/admin(\/|$|\?)/.test(n) && !/^\/admin\/login/.test(n) ? n : '/admin'; }
+app.get('/admin/login', async (req, res) => {
+  if (await adminPorCookie(req).catch(() => null)) return res.redirect(proximoSeguro(req.query.next));
+  res.set('Cache-Control', 'no-store').send(paginaLogin(await empresaPorHost(req), '', proximoSeguro(req.query.next)));
+});
+app.post('/admin/login', express.urlencoded({ extended: false }), async (req, res) => {
+  const emp = await empresaPorHost(req);
+  const b = req.body || {}; const next = proximoSeguro(b.next);
+  const ip = String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim();
+  const agora = Date.now(), lista = (loginTentativas.get(ip) || []).filter((t) => agora - t < 15 * 60e3);
+  if (lista.length >= 10) return res.status(429).send(paginaLogin(emp, 'Muitas tentativas. Aguarde 15 minutos e tente de novo.', next));
+  const usuario = String(b.usuario || '').trim().toLowerCase(), senha = String(b.senha || '');
+  let sess = null;
+  if (process.env.ADMIN_PASSWORD && senha === process.env.ADMIN_PASSWORD) sess = { master: true, usuario_id: null };
+  else if (pool && usuario && senha) {
+    await admTabela();
+    const q = await pool.query('SELECT id, senha_hash, empresa_id, ativo FROM admin_usuarios WHERE login=$1', [usuario]);
+    const u = q.rows[0];
+    if (u && u.ativo && u.empresa_id && verificaSenha(senha, u.senha_hash)) {
+      sess = { master: false, usuario_id: u.id };
+      pool.query('UPDATE admin_usuarios SET ultimo_acesso=now() WHERE id=$1', [u.id]).catch(() => {});
+    }
+  }
+  if (!sess) { lista.push(agora); loginTentativas.set(ip, lista); return res.status(401).send(paginaLogin(emp, 'Usuário ou senha incorretos.', next, usuario)); }
+  loginTentativas.delete(ip);
+  await sessTabela();
+  const token = require('crypto').randomBytes(32).toString('hex');
+  await pool.query("INSERT INTO admin_sessoes (token, master, usuario_id, expira_em) VALUES ($1,$2,$3, now() + interval '12 hours')", [token, sess.master, sess.usuario_id]);
+  pool.query('DELETE FROM admin_sessoes WHERE expira_em < now()').catch(() => {});
+  const https = String(req.headers['x-forwarded-proto'] || req.protocol || '').includes('https');
+  res.setHeader('Set-Cookie', `${ADM_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=43200${https ? '; Secure' : ''}`);
+  res.redirect(next);
+});
+app.all('/admin/logout', async (req, res) => {
+  const tk = lerCookie(req, ADM_COOKIE);
+  if (tk && pool) { cacheSess.delete(tk); await pool.query('DELETE FROM admin_sessoes WHERE token=$1', [tk]).catch(() => {}); }
+  res.setHeader('Set-Cookie', `${ADM_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
+  res.redirect('/admin/login');
+});
+
 async function exigirSenha(req, res, next) {
   try {
     if (!process.env.ADMIN_PASSWORD) return res.status(503).send('Defina ADMIN_PASSWORD.');
     const u = await identificarAdmin(req);
-    if (!u) { res.set('WWW-Authenticate', 'Basic realm="Seletrix Admin"'); return res.status(401).send('Acesso restrito.'); }
+    if (!u) {
+      const querPagina = req.method === 'GET' && (req.path === '/admin' || /text\/html/.test(String(req.headers.accept || '')));
+      if (querPagina) return res.redirect('/admin/login?next=' + encodeURIComponent(req.originalUrl));
+      return res.status(401).json({ erro: 'Sua sessão expirou. Entre de novo no painel.', login: true });
+    }
     req.admin = u;
     if (!u.master && !(await escopoEmpresa(req, u)))
       return res.status(403).json({ erro: 'Seu acesso é só da sua empresa. Este item pertence a outra empresa ou é exclusivo do administrador geral.' });
@@ -1997,13 +2113,14 @@ app.post('/admin/usuario', exigirMaster, async (req, res) => {
   } else {
     await pool.query('INSERT INTO admin_usuarios (login,nome,senha_hash,empresa_id,ativo) VALUES ($1,$2,$3,$4,TRUE)', [login, nome, hashSenha(senha), emp]);
   }
-  cacheAdmin.clear();
+  cacheAdmin.clear(); cacheSess.clear();
   res.json({ ok: true });
 });
 app.delete('/admin/usuario/:id', exigirMaster, async (req, res) => {
   await admTabela();
   await pool.query('DELETE FROM admin_usuarios WHERE id=$1', [parseInt(req.params.id)]);
-  cacheAdmin.clear();
+  await sessTabela(); await pool.query('DELETE FROM admin_sessoes WHERE usuario_id=$1', [parseInt(req.params.id)]);
+  cacheAdmin.clear(); cacheSess.clear();
   res.json({ ok: true });
 });
 
