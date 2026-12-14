@@ -1,5 +1,5 @@
 // Painel administrativo do Seletrix (HTML servido em /admin)
-module.exports = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><!-- PAINEL_VERSAO:painel-v48-recurso-questao -->
+module.exports = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><!-- PAINEL_VERSAO:painel-v49-cadastros -->
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Seletrix · Painel</title>
 <link rel="icon" href="/logo.png" type="image/png">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
@@ -79,6 +79,7 @@ module.exports = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
   <div class="tab on" data-t="concursos">Concursos</div>
   <div class="tab" data-t="empresas">Empresas</div>
   <div class="tab" data-t="inscritos">Inscritos</div>
+  <div class="tab" data-t="cadastros">Cadastros</div>
   <div class="tab" data-t="relatorios">Relatórios</div>
   <div class="tab" data-t="locacao">Locação</div>
   <div class="tab" data-t="alocacao">Alocação</div>
@@ -535,6 +536,21 @@ module.exports = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
     <div class="card"><div id="em_lista"></div></div>
   </section>
 
+  <section id="cadastros" style="display:none">
+    <div class="card">
+      <h2 style="font-size:1.15rem;color:var(--navy);margin-bottom:6px">Cadastros de candidatos</h2>
+      <p class="hint" style="margin-bottom:12px">Todas as contas da Área do Candidato desta empresa: quem fez o cadastro direto (sem se inscrever) e quem se cadastrou ao fazer uma inscrição. O candidato cria o cadastro em <b id="cad_link">/candidato.html</b>, no botão "Criar meu cadastro".</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+        <input id="cad_q" placeholder="Buscar por nome, CPF ou e-mail" style="flex:1;min-width:220px" onkeydown="if(event.key==='Enter')carregarCadastros()">
+        <label style="display:inline-flex;align-items:center;gap:6px;margin:0"><input type="checkbox" id="cad_dir" style="width:auto" onchange="carregarCadastros()"> Só cadastros diretos</label>
+        <button onclick="carregarCadastros()">Buscar</button>
+        <button class="sec" onclick="baixarCadastros()">Baixar planilha (CSV)</button>
+      </div>
+      <p class="hint" id="cad_tot" style="margin-top:12px"></p>
+      <div id="cad_lista" style="margin-top:8px;overflow-x:auto"></div>
+    </div>
+  </section>
+
   <section id="professores" style="display:none">
     <div class="card">
       <h2 style="font-size:1.15rem;color:var(--navy);margin-bottom:6px">Professores</h2>
@@ -898,7 +914,7 @@ module.exports = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
   let CONCURSOS = [], cargosEdit = [], tiposEdit = [], INSCRITOS = [];
   document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
     document.querySelectorAll('.tab').forEach(x => x.classList.remove('on')); t.classList.add('on');
-    ['concursos','inscritos','relatorios','locacao','alocacao','questoes','prova_online','recursos','titulos','empresas','professores','redacoes','vista'].forEach(s => $(s).style.display = s === t.dataset.t ? 'block' : 'none');
+    ['concursos','inscritos','cadastros','relatorios','locacao','alocacao','questoes','prova_online','recursos','titulos','empresas','professores','redacoes','vista'].forEach(s => $(s).style.display = s === t.dataset.t ? 'block' : 'none');
     if (t.dataset.t === 'inscritos') carregarInscritos();
     if (t.dataset.t === 'titulos') popularTitConcursos();
     if (t.dataset.t === 'relatorios') popularRelConcursos();
@@ -909,6 +925,7 @@ module.exports = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
     if (t.dataset.t === 'recursos') { popularRecursos(); }
     if (t.dataset.t === 'empresas') { carregarEmpresas(); }
     if (t.dataset.t === 'professores') { carregarProfessores(); }
+    if (t.dataset.t === 'cadastros') { carregarCadastros(); }
     if (t.dataset.t === 'redacoes') { carregarRedacoes(); }
     if (t.dataset.t === 'vista') { vsCarregar(); }
   });
@@ -2355,6 +2372,18 @@ module.exports = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
   }
   var PROFESSORES=[];
   function novoProfessor(){ $('pf_id').value=''; $('pf_nome').value=''; $('pf_email').value=''; $('pf_disciplina').value=''; $('pf_senha').value=''; $('pf_senha').placeholder='mín. 6 caracteres'; $('pf_ativo').checked=true; $('pf_sup').checked=false; }
+  function cadParams(){ return 'empresa='+EMPRESA_ID+'&q='+encodeURIComponent($('cad_q').value.trim())+($('cad_dir').checked?'&diretos=1':''); }
+  async function carregarCadastros(){
+    if($('cad_link')) $('cad_link').textContent = location.origin + '/candidato.html';
+    $('cad_tot').textContent='Carregando...';
+    var d=await (await fetch('/admin/cadastros.json?'+cadParams())).json();
+    if(d.erro){ $('cad_tot').textContent=d.erro; return; }
+    $('cad_tot').innerHTML='<b>'+d.total+'</b> cadastro(s) &middot; <b>'+d.sem_inscricao+'</b> sem nenhuma inscrição'+(d.total>d.cadastros.length?(' &middot; mostrando os '+d.cadastros.length+' mais recentes (a planilha traz todos)'):'');
+    $('cad_lista').innerHTML = d.cadastros.length ? '<table style="width:100%;border-collapse:collapse;font-size:.85rem"><tr style="text-align:left;background:#f1f4f7"><th style="padding:6px">Nome</th><th>CPF</th><th>Nascimento</th><th>E-mail</th><th>Telefone</th><th>Cadastro em</th><th>Origem</th><th>Inscrições</th></tr>'
+      + d.cadastros.map(function(r){ return '<tr style="border-top:1px solid #e6ebef"><td style="padding:6px">'+esc(r.nome)+'</td><td>'+esc(r.cpf)+'</td><td>'+esc(r.nascimento||'')+'</td><td>'+esc(r.email||'')+'</td><td>'+esc(r.telefone||'')+'</td><td>'+esc(r.criado||'')+'</td><td>'+(r.cadastro_direto?'Cadastro direto':'Inscrição')+'</td><td style="text-align:center">'+r.inscricoes+'</td></tr>'; }).join('') + '</table>'
+      : '<p class="hint">Nenhum cadastro encontrado.</p>';
+  }
+  function baixarCadastros(){ location.href='/admin/cadastros.csv?'+cadParams(); }
   async function carregarProfessores(){
     if($('pf_link')) $('pf_link').textContent = location.origin + '/professor.html';
     var d=await (await fetch('/admin/professores.json?empresa='+EMPRESA_ID)).json();

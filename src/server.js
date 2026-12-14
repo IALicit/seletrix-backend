@@ -193,6 +193,11 @@ async function inicializarBanco() {
   }
   // Login do candidato (CPF + senha) para a Área do Candidato
   await pool.query(`CREATE TABLE IF NOT EXISTS candidato_login (cpf TEXT PRIMARY KEY, senha_hash TEXT, nome TEXT, criado_em TIMESTAMPTZ DEFAULT now());`);
+  // Cadastro do candidato (sem precisar se inscrever em concurso): dados pessoais ficam na conta.
+  for (const col of ['email TEXT', 'telefone TEXT', 'nascimento DATE', 'sexo TEXT', 'nome_social TEXT', 'cidade TEXT', 'uf TEXT',
+    'empresa_id INT', 'cadastro_direto BOOLEAN DEFAULT FALSE', 'atualizado_em TIMESTAMPTZ']) {
+    await pool.query(`ALTER TABLE candidato_login ADD COLUMN IF NOT EXISTS ${col}`);
+  }
   // Etapas do concurso + arquivos de cada etapa + documentos avulsos (retificações)
   await pool.query(`CREATE TABLE IF NOT EXISTS etapas (id SERIAL PRIMARY KEY, concurso_id INT, nome TEXT, ordem INT DEFAULT 0, criado_em TIMESTAMPTZ DEFAULT now());`);
   // Formulário de inscrição: perguntas por concurso + respostas por candidato.
@@ -810,6 +815,10 @@ app.post('/api/inscricao', async (req, res) => {
     } else {
       await pool.query('INSERT INTO candidato_login (cpf,senha_hash,nome) VALUES ($1,$2,$3) ON CONFLICT (cpf) DO NOTHING', [cpf, hashSenha(senha), nome]);
     }
+    await pool.query(`UPDATE candidato_login SET nome=COALESCE(NULLIF(nome,''),$2), email=COALESCE(email,$3), telefone=COALESCE(telefone,$4),
+        nascimento=COALESCE(nascimento,$5::date), sexo=COALESCE(sexo,$6), nome_social=COALESCE(nome_social,$7), cidade=COALESCE(cidade,$8), uf=COALESCE(uf,$9)
+      WHERE cpf=$1`, [cpf, nome, email || null, telefone || null, normalizaNasc(b.nascimento) || null, b.sexo || null,
+      (b.nome_social || '').trim() || null, (b.cidade || '').trim() || null, (b.uf || '').trim().toUpperCase() || null]).catch(() => {});
 
     const r = await pool.query(
       `INSERT INTO candidatos (nome,cpf,nascimento,email,telefone,sexo,cargo,pcd,nome_social,cidade,uf,concurso_id,matricula)
@@ -931,6 +940,75 @@ function normalizaNasc(v) {
   m = s.replace(/\D/g, '').match(/^(\d{2})(\d{2})(\d{4})$/); if (m) return m[3] + '-' + m[2] + '-' + m[1];
   return '';
 }
+// ---- Cadastro do candidato (sem inscrição em concurso) ----------------
+async function lerPerfil(cpf) {
+  if (!pool) return null;
+  const q = await pool.query(`SELECT cpf, nome, email, telefone, to_char(nascimento,'YYYY-MM-DD') AS nascimento, sexo, nome_social, cidade, uf
+    FROM candidato_login WHERE cpf=$1`, [cpf]).catch(() => ({ rows: [] }));
+  return q.rows[0] || null;
+}
+function validaPerfil(b) {
+  const p = {
+    nome: String(b.nome || '').trim().replace(/\s+/g, ' ').slice(0, 150),
+    email: String(b.email || '').trim().toLowerCase().slice(0, 150),
+    telefone: soDigitos(b.telefone).slice(0, 13),
+    nascimento: normalizaNasc(b.nascimento),
+    sexo: String(b.sexo || '').trim().slice(0, 30) || null,
+    nome_social: String(b.nome_social || '').trim().slice(0, 150) || null,
+    cidade: String(b.cidade || '').trim().slice(0, 80) || null,
+    uf: String(b.uf || '').trim().toUpperCase().slice(0, 2) || null,
+  };
+  if (p.nome.length < 3 || !p.nome.includes(' ')) return { erro: 'Informe o nome completo.' };
+  if (!p.nascimento) return { erro: 'Informe a data de nascimento.' };
+  if (!emailValido(p.email)) return { erro: 'Informe um e-mail válido. É por ele que você recupera a senha.' };
+  if (p.telefone && p.telefone.length < 10) return { erro: 'Telefone/WhatsApp inválido.' };
+  return { p };
+}
+const cadastroTentativas = new Map();
+app.post('/api/candidato/cadastro', async (req, res) => {
+  if (!pool) return res.status(503).json({ erro: 'Indisponível no momento.' });
+  const b = req.body || {};
+  const ip = String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim();
+  const agora = Date.now(), lista = (cadastroTentativas.get(ip) || []).filter((t) => agora - t < 3600e3);
+  if (lista.length >= 20) return res.status(429).json({ erro: 'Muitas tentativas. Aguarde um pouco e tente de novo.' });
+  lista.push(agora); cadastroTentativas.set(ip, lista);
+  const cpf = soDigitos(b.cpf);
+  if (!cpfValido(cpf)) return res.status(400).json({ erro: 'CPF inválido. Confira os números.' });
+  const v = validaPerfil(b); if (v.erro) return res.status(400).json({ erro: v.erro });
+  const senha = String(b.senha || '');
+  if (senha.length < 6) return res.status(400).json({ erro: 'Crie uma senha com pelo menos 6 caracteres.' });
+  const ja = await pool.query('SELECT 1 FROM candidato_login WHERE cpf=$1', [cpf]);
+  if (ja.rows.length) return res.status(409).json({ erro: 'Este CPF já tem cadastro. Entre com seu CPF e senha, ou use "Esqueci minha senha".' });
+  let empId = null;
+  const slug = String(b.empresa || '').trim();
+  if (slug) { const e = await pool.query('SELECT id FROM empresas WHERE slug=$1', [slug]); if (e.rows.length) empId = e.rows[0].id; }
+  const p = v.p;
+  const ins = await pool.query(`INSERT INTO candidato_login (cpf, senha_hash, nome, email, telefone, nascimento, sexo, nome_social, cidade, uf, empresa_id, cadastro_direto, atualizado_em)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,TRUE,now()) ON CONFLICT (cpf) DO NOTHING RETURNING cpf`,
+    [cpf, hashSenha(senha), p.nome, p.email, p.telefone || null, p.nascimento, p.sexo, p.nome_social, p.cidade, p.uf, empId]);
+  if (!ins.rows.length) return res.status(409).json({ erro: 'Este CPF já tem cadastro. Entre com seu CPF e senha, ou use "Esqueci minha senha".' });
+  res.json({ ok: true });
+});
+// Lê os dados do cadastro (para preencher a inscrição) — exige CPF + senha.
+app.post('/api/candidato/perfil', async (req, res) => {
+  if (!pool) return res.status(503).json({ erro: 'Indisponível.' });
+  const cpf = await autenticaCandidato(req.body);
+  if (!cpf) return res.status(401).json({ erro: 'CPF ou senha inválidos.' });
+  res.json({ ok: true, perfil: await lerPerfil(cpf) });
+});
+// Candidato atualiza os próprios dados (não mexe nas inscrições já feitas).
+app.post('/api/candidato/perfil/salvar', async (req, res) => {
+  if (!pool) return res.status(503).json({ erro: 'Indisponível.' });
+  if (await ehPreview(req.body)) return res.status(403).json({ erro: 'Prévia do painel: somente leitura.' });
+  const cpf = await autenticaCandidato(req.body);
+  if (!cpf) return res.status(401).json({ erro: 'Sessão expirada. Entre de novo.' });
+  const v = validaPerfil((req.body || {}).perfil || {}); if (v.erro) return res.status(400).json({ erro: v.erro });
+  const p = v.p;
+  await pool.query(`UPDATE candidato_login SET nome=$2, email=$3, telefone=$4, nascimento=$5, sexo=$6, nome_social=$7, cidade=$8, uf=$9, atualizado_em=now() WHERE cpf=$1`,
+    [cpf, p.nome, p.email, p.telefone || null, p.nascimento, p.sexo, p.nome_social, p.cidade, p.uf]);
+  res.json({ ok: true, perfil: await lerPerfil(cpf) });
+});
+
 app.post('/api/candidato/esqueci-senha', async (req, res) => {
   if (!pool) return res.status(503).json({ erro: 'Indisponível no momento.' });
   const b = req.body || {};
@@ -945,7 +1023,11 @@ app.post('/api/candidato/esqueci-senha', async (req, res) => {
     `SELECT k.nome, k.email, to_char(k.nascimento,'YYYY-MM-DD') AS nasc, e.nome AS empresa
        FROM candidatos k LEFT JOIN concursos c ON c.id=k.concurso_id LEFT JOIN empresas e ON e.id=c.empresa_id
       WHERE regexp_replace(k.cpf,'\\D','','g')=$1 ORDER BY k.id DESC`, [cpf]);
-  if (!rows.length) return res.status(404).json({ erro: 'Não encontramos inscrição com este CPF.' });
+  // Quem só fez o cadastro (sem inscrição) usa os dados da própria conta.
+  const cad = await pool.query(`SELECT l.nome, l.email, to_char(l.nascimento,'YYYY-MM-DD') AS nasc, e.nome AS empresa
+      FROM candidato_login l LEFT JOIN empresas e ON e.id=l.empresa_id WHERE l.cpf=$1`, [cpf]);
+  if (cad.rows.length && cad.rows[0].nasc) rows.unshift(cad.rows[0]);
+  if (!rows.length) return res.status(404).json({ erro: 'Não encontramos cadastro nem inscrição com este CPF.' });
   const comData = rows.filter((r) => r.nasc);
   if (!comData.length) return res.status(409).json({ erro: 'Sua inscrição não tem data de nascimento cadastrada. Fale com o suporte para redefinir a senha.' });
   const conf = comData.filter((r) => r.nasc === nasc);
@@ -988,7 +1070,7 @@ app.post('/api/candidato/login', async (req, res) => {
     const okSenha = lg.rows.length && (verificaSenha(senha, lg.rows[0].senha_hash) ||
       (/^[\d\/.\-\s]+$/.test(senha) && soDigitos(senha).length === 8 && verificaSenha(soDigitos(senha), lg.rows[0].senha_hash)));
     if (!okSenha)
-      return res.status(401).json({ erro: 'CPF ou senha inválidos, ou você ainda não fez nenhuma inscrição.' });
+      return res.status(401).json({ erro: 'CPF ou senha inválidos. Se ainda não tem cadastro, clique em "Criar meu cadastro".' });
   }
   const empSlug = String((req.body || {}).empresa || '').trim();
   const paramsL = [cpf];
@@ -1086,7 +1168,9 @@ app.post('/api/candidato/login', async (req, res) => {
     const nq = await pool.query('SELECT nome FROM candidatos WHERE cpf=$1 ORDER BY id DESC LIMIT 1', [cpf]);
     if (nq.rows.length) nomeCand = nq.rows[0].nome || '';
   } catch (e) { /* ignora */ }
-  res.json({ ok: true, nome: nomeCand || 'candidato', cpf, inscricoes });
+  const perfil = await lerPerfil(cpf);
+  if (perfil && perfil.nome) nomeCand = perfil.nome;
+  res.json({ ok: true, nome: nomeCand || 'candidato', cpf, inscricoes, perfil });
 });
 function respDivulgada(div, agora) { return !!div && String(div) <= (agora || agoraBR()); }
 function calcFase(ab, fe, agora) {
@@ -2047,6 +2131,34 @@ app.get('/admin/concurso/:id/titulos-resumo.csv', exigirSenha, async (req, res) 
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', 'attachment; filename="titulos_resumo_' + slugify(titulo) + '.csv"');
   res.send(csv);
+});
+// Cadastros de candidatos (contas), com quantas inscrições cada um tem.
+async function lerCadastros(empresaId, q, soDiretos) {
+  const params = []; const w = [];
+  if (empresaId) { params.push(empresaId); w.push(`(l.empresa_id=$${params.length} OR (l.empresa_id IS NULL AND l.cadastro_direto) OR EXISTS (SELECT 1 FROM candidatos k2 JOIN concursos c2 ON c2.id=k2.concurso_id WHERE k2.cpf=l.cpf AND c2.empresa_id=$${params.length}))`); }
+  if (soDiretos) w.push('l.cadastro_direto');
+  if (q) { params.push('%' + q + '%'); params.push(soDigitos(q) || '#'); w.push(`(l.nome ILIKE $${params.length - 1} OR l.email ILIKE $${params.length - 1} OR l.cpf LIKE '%'||$${params.length}||'%')`); }
+  const { rows } = await pool.query(`SELECT l.cpf, l.nome, l.email, l.telefone, to_char(l.nascimento,'DD/MM/YYYY') AS nascimento, l.sexo, l.cidade, l.uf,
+      l.cadastro_direto, to_char(l.criado_em AT TIME ZONE 'America/Sao_Paulo','DD/MM/YYYY HH24:MI') AS criado,
+      (SELECT count(*) FROM candidatos k WHERE k.cpf=l.cpf)::int AS inscricoes
+    FROM candidato_login l ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY l.criado_em DESC NULLS LAST`, params);
+  return rows;
+}
+app.get('/admin/cadastros.json', exigirSenha, async (req, res) => {
+  if (!pool) return res.status(503).json({ erro: 'Banco não configurado.' });
+  const rows = await lerCadastros(parseInt(req.query.empresa) || 0, String(req.query.q || '').trim(), req.query.diretos === '1');
+  res.json({ total: rows.length, sem_inscricao: rows.filter((r) => !r.inscricoes).length, cadastros: rows.slice(0, 300) });
+});
+app.get('/admin/cadastros.csv', exigirSenha, async (req, res) => {
+  if (!pool) return res.status(503).send('Banco não configurado.');
+  const rows = await lerCadastros(parseInt(req.query.empresa) || 0, String(req.query.q || '').trim(), req.query.diretos === '1');
+  const esc = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+  const cab = ['Nome', 'CPF', 'Nascimento', 'E-mail', 'Telefone', 'Sexo', 'Cidade', 'UF', 'Cadastro em', 'Origem', 'Inscrições'];
+  const linhas = rows.map((r) => [r.nome, r.cpf, r.nascimento, r.email, r.telefone, r.sexo, r.cidade, r.uf, r.criado,
+    r.cadastro_direto ? 'Cadastro na Área do Candidato' : 'Inscrição em concurso', r.inscricoes].map(esc).join(';'));
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="cadastros_candidatos.csv"');
+  res.send('\uFEFF' + [cab.map(esc).join(';'), ...linhas].join('\r\n'));
 });
 // Relatório DETALHADO de títulos: uma linha por título, com observação.
 app.get('/admin/concurso/:id/titulos-detalhe.csv', exigirSenha, async (req, res) => {

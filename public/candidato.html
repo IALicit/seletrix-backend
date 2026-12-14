@@ -63,6 +63,13 @@
   .tit-hint{font-size:.78rem;color:var(--suave);margin-top:6px}
   .tit-fechado{font-size:.9rem;color:#8a5a00;background:#fdf0d9;border-radius:8px;padding:10px 12px;margin-top:6px}
   .topo-user{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}
+  select{width:100%;padding:12px;font-size:1rem;border:1.5px solid var(--linha);border-radius:9px;background:#fff}
+  .g2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+  @media(max-width:520px){.g2{grid-template-columns:1fr}}
+  .ok-msg{background:#e7f6ec;color:#1d6b3a;border:1px solid #bfe3cb;padding:12px 14px;border-radius:10px;font-size:.9rem;margin-top:14px}
+  .dados{margin-bottom:16px}
+  .dados summary{cursor:pointer;font-weight:700;font-family:'Sora';color:var(--tinta)}
+  .btn-sec{background:#fff;color:var(--aco);border:1.5px solid var(--aco)}
   .sair{background:none;border:none;color:var(--aco);cursor:pointer;font-weight:600;width:auto;margin:0;padding:0;font-size:.9rem}
 </style>
 </head>
@@ -75,7 +82,7 @@
   <!-- Login -->
   <div class="card" id="login">
     <h2>Área do Candidato</h2>
-    <p class="leg">Entre com seu CPF e a senha que você criou na inscrição para acompanhar sua situação.</p>
+    <p class="leg">Entre com seu CPF e a senha que você criou no cadastro ou na inscrição.</p>
     <form id="form-login">
       <label>CPF</label>
       <input id="cpf" inputmode="numeric" placeholder="000.000.000-00" maxlength="14" autocomplete="username">
@@ -85,6 +92,31 @@
       <div class="msg erro" id="erro"></div>
     </form>
     <p style="text-align:center;margin-top:16px"><a href="#" id="link-esqueci" style="color:var(--aco);font-weight:600">Esqueci minha senha</a></p>
+    <p style="text-align:center;margin-top:10px;font-size:.92rem">Ainda não tem cadastro? <a href="#" id="link-cadastro" style="color:var(--aco);font-weight:700">Criar meu cadastro</a></p>
+  </div>
+
+  <!-- Cadastro (sem precisar se inscrever em concurso) -->
+  <div class="card" id="cadastro" style="display:none">
+    <h2>Criar meu cadastro</h2>
+    <p class="leg">Faça seu cadastro uma vez. Depois é só escolher o concurso: seus dados já vêm preenchidos na inscrição.</p>
+    <form id="form-cadastro" autocomplete="on">
+      <label>Nome completo *</label><input id="cd_nome" autocomplete="name" placeholder="Como no documento oficial">
+      <div class="g2">
+        <div><label>CPF *</label><input id="cd_cpf" inputmode="numeric" placeholder="000.000.000-00" maxlength="14"></div>
+        <div><label>Data de nascimento *</label><input id="cd_nasc" inputmode="numeric" placeholder="DD/MM/AAAA" maxlength="10"></div>
+        <div><label>E-mail *</label><input id="cd_email" type="email" autocomplete="email" placeholder="voce@email.com"></div>
+        <div><label>Telefone / WhatsApp</label><input id="cd_tel" inputmode="numeric" placeholder="(00) 00000-0000" maxlength="16"></div>
+        <div><label>Cidade</label><input id="cd_cidade"></div>
+        <div><label>UF</label><select id="cd_uf"></select></div>
+        <div><label>Sexo</label><select id="cd_sexo"><option value="">—</option><option>Feminino</option><option>Masculino</option><option>Prefiro não informar</option></select></div>
+        <div><label>Nome social (se houver)</label><input id="cd_social" placeholder="Opcional"></div>
+        <div><label>Crie uma senha *</label><input id="cd_senha" type="password" autocomplete="new-password" placeholder="Mínimo 6 caracteres"></div>
+        <div><label>Repita a senha *</label><input id="cd_senha2" type="password" autocomplete="new-password"></div>
+      </div>
+      <button type="submit" id="btn-cadastro">Criar cadastro</button>
+      <div class="msg erro" id="erro_cad" style="display:none"></div>
+    </form>
+    <p style="text-align:center;margin-top:16px"><a href="#" id="link-voltar-login2" style="color:var(--aco);font-weight:600">← Já tenho cadastro: entrar</a></p>
   </div>
 
   <!-- Esqueci minha senha -->
@@ -109,6 +141,23 @@
       <h2 id="ola">Olá!</h2>
       <button class="sair" onclick="location.reload()">Sair</button>
     </div>
+    <details class="card dados" id="meus_dados"><summary>Meus dados</summary>
+      <p class="leg" style="margin-top:8px">Esses dados preenchem automaticamente as suas próximas inscrições. Alterar aqui não muda inscrições já feitas.</p>
+      <label>Nome completo</label><input id="md_nome">
+      <div class="g2">
+        <div><label>CPF</label><input id="md_cpf" disabled></div>
+        <div><label>Data de nascimento</label><input id="md_nasc" inputmode="numeric" placeholder="DD/MM/AAAA" maxlength="10"></div>
+        <div><label>E-mail</label><input id="md_email" type="email"></div>
+        <div><label>Telefone / WhatsApp</label><input id="md_tel" inputmode="numeric" maxlength="16"></div>
+        <div><label>Cidade</label><input id="md_cidade"></div>
+        <div><label>UF</label><select id="md_uf"></select></div>
+        <div><label>Sexo</label><select id="md_sexo"><option value="">—</option><option>Feminino</option><option>Masculino</option><option>Prefiro não informar</option></select></div>
+        <div><label>Nome social</label><input id="md_social"></div>
+      </div>
+      <button type="button" id="btn-md" onclick="salvarDados()">Salvar meus dados</button>
+      <div class="msg erro" id="erro_md" style="display:none"></div>
+      <div class="ok-msg" id="ok_md" style="display:none">Dados salvos.</div>
+    </details>
     <div id="lista"></div>
   </div>
 </div>
@@ -376,7 +425,11 @@
   function render(j){
     if(!j || !Array.isArray(j.inscricoes)){ if($('erro')){ $('erro').textContent='Não foi possível carregar os dados.'; $('erro').style.display='block'; } return; }
     $('ola').textContent = 'Olá, '+(j.nome||'candidato')+'!';
-    $('lista').innerHTML = j.inscricoes.length ? j.inscricoes.map(cardInsc).join('') : '<div class="card">Você ainda não tem inscrições.</div>';
+    var linkConc = ($('topo_voltar') && $('topo_voltar').getAttribute('href')) || '/';
+    $('lista').innerHTML = j.inscricoes.length ? j.inscricoes.map(cardInsc).join('')
+      : '<div class="card"><b>Seu cadastro está feito.</b> Você ainda não está inscrito em nenhum concurso.<br>Quando quiser, escolha um concurso com inscrições abertas: seus dados já vão aparecer preenchidos.<a href="'+esc(linkConc)+'"><button type="button">Ver concursos com inscrições abertas</button></a></div>';
+    preencherDados(j.perfil, j.cpf);
+    $('cadastro').style.display='none';
     $('login').style.display='none'; $('painel').style.display='block';
   }
   async function recarregar(){
@@ -420,6 +473,53 @@
       cpf.value=$('cpf_esq').value;
     }catch(err){ $('erro_esq').textContent=err.message; $('erro_esq').style.display='block'; }
     finally{ btn.disabled=false; btn.textContent='Receber nova senha por e-mail'; }
+  });
+
+  // ---- Cadastro e Meus dados ----
+  var UFS=['','AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG','PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO'];
+  ['cd_uf','md_uf'].forEach(function(id){ $(id).innerHTML=UFS.map(function(u){return '<option value="'+u+'">'+(u||'—')+'</option>';}).join(''); });
+  function mascaraData(el){ el.addEventListener('input',function(){ let v=el.value.replace(/\D/g,'').slice(0,8); v=v.replace(/(\d{2})(\d)/,'$1/$2').replace(/(\d{2})(\d)/,'$1/$2'); el.value=v; }); }
+  function mascaraTel(el){ el.addEventListener('input',function(){ let v=el.value.replace(/\D/g,'').slice(0,11); v=v.length>10?v.replace(/(\d{2})(\d{5})(\d{0,4})/,'($1) $2-$3'):v.replace(/(\d{2})(\d{0,4})(\d{0,4})/,'($1) $2-$3'); el.value=v.replace(/-$/,''); }); }
+  mascaraCpf($('cd_cpf')); mascaraData($('cd_nasc')); mascaraData($('md_nasc')); mascaraTel($('cd_tel')); mascaraTel($('md_tel'));
+  function isoParaBr(d){ var m=String(d||'').match(/^(\d{4})-(\d{2})-(\d{2})/); return m? m[3]+'/'+m[2]+'/'+m[1] : ''; }
+  function fmtCpf(c){ c=String(c||'').replace(/\D/g,''); return c.length===11? c.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/,'$1.$2.$3-$4') : c; }
+  function preencherDados(p, c){
+    var box=$('meus_dados'); if(!p){ box.style.display='none'; return; } box.style.display='block';
+    $('md_nome').value=p.nome||''; $('md_cpf').value=fmtCpf(p.cpf||c); $('md_nasc').value=isoParaBr(p.nascimento); $('md_email').value=p.email||'';
+    $('md_tel').value=p.telefone||''; $('md_tel').dispatchEvent(new Event('input')); $('md_cidade').value=p.cidade||''; $('md_uf').value=p.uf||''; $('md_sexo').value=p.sexo||''; $('md_social').value=p.nome_social||'';
+    // Deixa os dados disponíveis para a página de inscrição preencher o formulário (só nesta aba, sem a senha).
+    try{ sessionStorage.setItem('slx_perfil', JSON.stringify(p)); }catch(e){}
+  }
+  async function salvarDados(){
+    $('erro_md').style.display='none'; $('ok_md').style.display='none';
+    var perfil={nome:$('md_nome').value,nascimento:$('md_nasc').value,email:$('md_email').value,telefone:$('md_tel').value,cidade:$('md_cidade').value,uf:$('md_uf').value,sexo:$('md_sexo').value,nome_social:$('md_social').value};
+    var btn=$('btn-md'); btn.disabled=true; btn.textContent='Salvando...';
+    try{
+      var r=await fetch('/api/candidato/perfil/salvar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({},SESSAO,{perfil:perfil}))});
+      var j=await r.json(); if(!r.ok) throw new Error(j.erro||'Não foi possível salvar.');
+      preencherDados(j.perfil); $('ok_md').style.display='block';
+    }catch(err){ $('erro_md').textContent=err.message; $('erro_md').style.display='block'; }
+    finally{ btn.disabled=false; btn.textContent='Salvar meus dados'; }
+  }
+  function abrirCadastro(){ $('login').style.display='none'; $('esqueci').style.display='none'; $('cadastro').style.display='block'; $('erro_cad').style.display='none'; if(cpf.value) $('cd_cpf').value=cpf.value; window.scrollTo({top:0}); }
+  $('link-cadastro').addEventListener('click',function(e){ e.preventDefault(); abrirCadastro(); });
+  $('link-voltar-login2').addEventListener('click',function(e){ e.preventDefault(); $('cadastro').style.display='none'; $('login').style.display='block'; });
+  if((new URLSearchParams(location.search)).get('cadastro')==='1') abrirCadastro();
+  $('form-cadastro').addEventListener('submit', async function(e){
+    e.preventDefault(); $('erro_cad').style.display='none';
+    if($('cd_senha').value!==$('cd_senha2').value){ $('erro_cad').textContent='As duas senhas não são iguais.'; $('erro_cad').style.display='block'; return; }
+    var btn=$('btn-cadastro'); btn.disabled=true; btn.textContent='Criando...';
+    var dados={nome:$('cd_nome').value,cpf:$('cd_cpf').value,nascimento:$('cd_nasc').value,email:$('cd_email').value,telefone:$('cd_tel').value,
+      cidade:$('cd_cidade').value,uf:$('cd_uf').value,sexo:$('cd_sexo').value,nome_social:$('cd_social').value,senha:$('cd_senha').value,empresa:EMPRESA_SLUG};
+    try{
+      var r=await fetch('/api/candidato/cadastro',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(dados)});
+      var j=await r.json(); if(!r.ok) throw new Error(j.erro||'Não foi possível criar o cadastro.');
+      // já entra direto
+      var r2=await fetch('/api/candidato/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cpf:dados.cpf,senha:dados.senha,empresa:EMPRESA_SLUG})});
+      var j2=await r2.json(); if(!r2.ok) throw new Error(j2.erro||'Cadastro criado. Entre com seu CPF e senha.');
+      SESSAO={cpf:dados.cpf, senha:dados.senha}; render(j2); window.scrollTo({top:0,behavior:'smooth'});
+    }catch(err){ $('erro_cad').textContent=err.message; $('erro_cad').style.display='block'; }
+    finally{ btn.disabled=false; btn.textContent='Criar cadastro'; }
   });
 
   $('form-login').addEventListener('submit', async function(e){

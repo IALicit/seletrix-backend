@@ -35,6 +35,7 @@
   .area-link:hover{opacity:.9}
   .hero-area{display:inline-flex;align-items:center;gap:8px;margin-top:18px;background:#fff;color:#0b3a5e;text-decoration:none;font-weight:800;font-size:1rem;padding:13px 22px;border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.15)}
   .hero-area:hover{transform:translateY(-1px)}
+  .hero-cad{background:#1b8a5a;color:#fff}
   .hero-hint{font-size:.82rem;opacity:.85;margin-top:8px}
 
   /* herói institucional */
@@ -116,8 +117,11 @@
     <div class="pill"><span class="dot"></span> Inscrições online, seguras e transparentes</div>
     <h1>Concursos Públicos e Processos Seletivos</h1>
     <p>Realize sua inscrição de forma simples e acompanhe todas as etapas em um só lugar.</p>
-    <a class="hero-area" href="/candidato.html" id="hero_area">👤 Já sou inscrito — acessar Área do Candidato →</a>
-    <p class="hero-hint">Acompanhe sua inscrição, 2ª via do boleto, documentos e resultados.</p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center">
+    <a class="hero-area" href="/candidato.html" id="hero_area">👤 Já tenho cadastro — acessar Área do Candidato →</a>
+    <a class="hero-area hero-cad" href="/candidato.html?cadastro=1" id="hero_cad">✍️ Criar meu cadastro</a>
+    </div>
+    <p class="hero-hint">Faça seu cadastro uma vez e use nas inscrições. Acompanhe 2ª via do boleto, documentos e resultados.</p>
   </div>
 </section>
 
@@ -195,6 +199,7 @@
             var areaUrl = '/candidato.html?e='+encodeURIComponent(e.slug);
             var al=document.querySelector('.area-link'); if(al) al.href = areaUrl;
             var ha=document.getElementById('hero_area'); if(ha) ha.href = areaUrl;
+            var hc=document.getElementById('hero_cad'); if(hc) hc.href = areaUrl + '&cadastro=1';
             var fa=document.getElementById('ft_area'); if(fa) fa.href = areaUrl;
           }
         }catch(err){}

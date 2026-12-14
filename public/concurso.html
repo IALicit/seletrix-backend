@@ -30,6 +30,11 @@
   .ja-inscrito{background:#eaf3fb;border:1px solid #bcd8f0;border-radius:12px;padding:14px 18px;margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.92rem;color:#0b3a5e}
   .ja-inscrito a{background:#0b3a5e;color:#fff;text-decoration:none;font-weight:700;padding:10px 16px;border-radius:9px;font-size:.88rem;white-space:nowrap}
   .ja-inscrito a:hover{opacity:.9}
+  .ja-cad{background:#eef8f1;border:1px solid #bfe3cb;border-radius:12px;padding:14px 18px;margin-bottom:14px;font-size:.92rem;color:#1d4d33}
+  .ja-cad .linha{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .ja-cad input{flex:1;min-width:150px;padding:10px;border:1.5px solid #cfe3d6;border-radius:9px;font-size:.95rem}
+  .ja-cad button{background:#1b8a5a;color:#fff;border:none;border-radius:9px;padding:10px 16px;font-weight:700;cursor:pointer}
+  .ja-cad .err{color:#a12626;margin-top:8px;display:none}
   .form h1{font-size:1.3rem;margin-bottom:4px}
   .form .intro{color:var(--suave);font-size:.92rem;margin-bottom:18px}
   .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
@@ -92,6 +97,11 @@
     <div class="ja-inscrito">
       <span>Já fez sua inscrição neste concurso?</span>
       <a href="/candidato.html" id="ja_area">👤 Acessar Área do Candidato →</a>
+    </div>
+    <div class="ja-cad" id="ja_cad">
+      <b>Já tem cadastro?</b> Entre com seu CPF e senha para preencher a ficha automaticamente.
+      <div class="linha"><input id="jc_cpf" inputmode="numeric" placeholder="CPF" maxlength="14" autocomplete="username"><input id="jc_senha" type="password" placeholder="Senha" autocomplete="current-password"><button type="button" id="jc_btn" onclick="preencherComCadastro()">Preencher meus dados</button></div>
+      <div class="err" id="jc_err"></div>
     </div>
     <form class="form" id="form" novalidate>
       <h1>Ficha de inscrição</h1>
@@ -164,6 +174,31 @@
   if(modoEtapas){ var _ct=document.querySelector('.container'); if(_ct) _ct.classList.add('modo-etapas'); }
   let PEDE=false, TIPOS=[], CONC=null;
   const form = document.getElementById('form'), erro = document.getElementById('erro'), btn = document.getElementById('enviar');
+  // ---- Preencher a ficha com o cadastro do candidato ----
+  function aplicarPerfil(p, senha){
+    if(!p) return;
+    var fc=function(n,v){ var el=form.elements[n]; if(el && v!=null && v!=='') { el.value=v; el.dispatchEvent(new Event('input')); } };
+    var c=String(p.cpf||'').replace(/\D/g,''); if(c.length===11) c=c.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/,'$1.$2.$3-$4');
+    fc('nome',p.nome); fc('cpf',c); fc('nascimento',p.nascimento); fc('email',p.email); fc('telefone',p.telefone);
+    fc('cidade',p.cidade); fc('uf',p.uf); fc('sexo',p.sexo); fc('nome_social',p.nome_social);
+    if(senha) fc('senha',senha);
+    var box=document.getElementById('ja_cad');
+    box.innerHTML='✅ <b>Dados preenchidos com o seu cadastro.</b> Confira, escolha o cargo e conclua a inscrição.'+(senha?'':' Digite a mesma senha do seu cadastro no campo de senha.');
+  }
+  async function preencherComCadastro(){
+    var e=document.getElementById('jc_err'); e.style.display='none';
+    var b=document.getElementById('jc_btn'); b.disabled=true; b.textContent='Buscando...';
+    try{
+      var senha=document.getElementById('jc_senha').value;
+      var r=await fetch('/api/candidato/perfil',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cpf:document.getElementById('jc_cpf').value,senha:senha})});
+      var j=await r.json(); if(!r.ok) throw new Error(j.erro||'Não foi possível buscar seu cadastro.');
+      aplicarPerfil(j.perfil, senha);
+    }catch(err){ e.textContent=err.message; e.style.display='block'; }
+    finally{ b.disabled=false; b.textContent='Preencher meus dados'; }
+  }
+  (function(){ var el=document.getElementById('jc_cpf'); el.addEventListener('input',function(){ var v=el.value.replace(/\D/g,'').slice(0,11); v=v.replace(/(\d{3})(\d)/,'$1.$2').replace(/(\d{3})(\d)/,'$1.$2').replace(/(\d{3})(\d{1,2})$/,'$1-$2'); el.value=v; }); })();
+  // Veio da Área do Candidato já logado: preenche sozinho (sem a senha).
+  try{ var _pf=JSON.parse(sessionStorage.getItem('slx_perfil')||'null'); if(_pf) setTimeout(function(){ aplicarPerfil(_pf, ''); }, 300); }catch(e){}
   (async function(){
     if(!slug){ document.getElementById('ed-titulo').textContent='Concurso não informado'; return; }
     try{
@@ -207,6 +242,7 @@
       PEDE = !!c.pede_titulos; TIPOS = c.tipos_titulos || []; montarTitulos();
       FORM = c.formulario || []; montarFormulario();
       if(!c.pode_inscrever){
+        var _jc=document.getElementById('ja_cad'); if(_jc) _jc.style.display='none';
         btn.disabled=true;
         function fdt(iso){ if(!iso) return ''; var p=String(iso).slice(0,10).split('-'); return p.length===3?(p[2]+'/'+p[1]+'/'+p[0]):iso; }
         btn.textContent = c.situacao==='andamento' ? 'Concurso em andamento' : (c.situacao==='encerrado' ? 'Concurso encerrado' : 'Inscrições ainda não abertas');
