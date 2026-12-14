@@ -544,6 +544,17 @@ function calcVencimento(concurso) {
   if (due < amanha) due = amanha;
   return due;
 }
+// Endereço público do site da empresa dona do concurso (domínio próprio), senão o PUBLIC_URL geral.
+async function baseDoConcurso(concurso) {
+  try {
+    if (pool && concurso && concurso.empresa_id) {
+      const q = await pool.query('SELECT dominio FROM empresas WHERE id=$1', [concurso.empresa_id]);
+      const d = String((q.rows[0] || {}).dominio || '').trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+      if (d) return 'https://' + d;
+    }
+  } catch (e) { /* usa o geral */ }
+  return (process.env.PUBLIC_URL || '').trim();
+}
 async function criarCobranca(cand, concurso) {
   const due = calcVencimento(concurso);
   // Gateway Banco do Brasil
@@ -553,13 +564,13 @@ async function criarCobranca(cand, concurso) {
     let full = cand;
     if (cand.id) { const q = await pool.query('SELECT * FROM candidatos WHERE id=$1', [cand.id]); if (q.rows[0]) full = { ...q.rows[0], protocolo: cand.protocolo || q.rows[0].protocolo }; }
     const bb = await bbRegistrarBoleto(cfg, full, Number(concurso.taxa_valor), due);
-    const base = (process.env.PUBLIC_URL || '').trim();
+    const base = await baseDoConcurso(concurso);
     const invoiceUrl = (base || '') + '/boleto/' + encodeURIComponent(cand.protocolo || full.protocolo || '');
     return { provider: 'bb', paymentId: bb.nossoNumero, invoiceUrl, bb };
   }
   // Gateway ASAAS (padrão)
   const cliente = await asaas('/customers', 'POST', { name: cand.nome, cpfCnpj: cand.cpf, email: cand.email || undefined, mobilePhone: cand.telefone || undefined });
-  const base = (process.env.PUBLIC_URL || '').trim();
+  const base = await baseDoConcurso(concurso);
   const cobranca = await asaas('/payments', 'POST', {
     customer: cliente.id, billingType: 'UNDEFINED', value: Number(concurso.taxa_valor),
     dueDate: due, description: (concurso.titulo || 'Inscrição') + ' — ' + cand.cargo,
@@ -672,7 +683,7 @@ app.get('/api/concurso/:chave', async (req, res) => {
   if (!c) return res.status(404).json({ erro: 'Concurso não encontrado.' });
   let empresa = null;
   if (pool && c.empresa_id) {
-    const e = await pool.query('SELECT id, slug, nome, subtitulo, (logo_dados IS NOT NULL) AS tem_logo FROM empresas WHERE id=$1', [c.empresa_id]);
+    const e = await pool.query('SELECT id, slug, nome, subtitulo, (logo_dados IS NOT NULL) AS tem_logo, dominio FROM empresas WHERE id=$1', [c.empresa_id]);
     empresa = e.rows[0] || null;
   }
   let formulario = [];

@@ -206,6 +206,13 @@
       if(!r.ok) throw new Error('nao encontrado');
       const c = await r.json();
       CONC = c;
+      // Cada empresa no seu domínio: se o concurso é de uma empresa com domínio próprio e a página
+      // foi aberta em outro endereço, leva o candidato para o site certo.
+      try{
+        var dom = c.empresa && c.empresa.dominio ? String(c.empresa.dominio).toLowerCase().replace(/^https?:\/\//,'').replace(/\/.*$/,'').replace(/^www\./,'') : '';
+        var hostAtual = location.hostname.toLowerCase().replace(/^www\./,'');
+        if(dom && hostAtual !== dom && !/^(localhost|127\.)/.test(hostAtual)){ location.replace('https://' + dom + location.pathname + location.search); return; }
+      }catch(e){}
       // O upload de laudo na inscrição só faz sentido se o concurso aceita laudo.
       // Se não aceitar, o candidato ainda marca PcD, mas envia o laudo depois.
       window.PCD_ACEITA_LAUDO = !!c.pede_laudo;
