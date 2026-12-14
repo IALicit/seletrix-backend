@@ -1,5 +1,5 @@
 // Painel administrativo do Seletrix (HTML servido em /admin)
-module.exports = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><!-- PAINEL_VERSAO:painel-v51-login -->
+module.exports = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><!-- PAINEL_VERSAO:painel-v52-cards -->
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Seletrix · Painel</title>
 <link rel="icon" href="/logo.png" type="image/png">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
@@ -19,10 +19,10 @@ module.exports = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
  header h1{font-size:1.05rem}
  .link-topo{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.28);color:#fff;text-decoration:none;font-weight:600;font-size:.88rem;padding:9px 16px;border-radius:9px}
  .link-topo:hover{background:rgba(255,255,255,.2)}
- .tabs{display:flex;gap:4px;padding:0 24px;background:var(--branco);border-bottom:1px solid var(--linha)}
- .tab{padding:15px 20px;cursor:pointer;font-weight:600;color:var(--suave);border-bottom:3px solid transparent}
+ .tabs{display:flex;gap:2px;padding:0 24px;background:var(--branco);border-bottom:1px solid var(--linha);overflow-x:auto;scrollbar-width:thin}
+ .tab{padding:15px 18px;cursor:pointer;font-weight:600;color:var(--suave);border-bottom:3px solid transparent;white-space:nowrap;flex-shrink:0}
  .tab.on{color:var(--navy);border-color:var(--ouro)}
- .wrap{padding:24px;max-width:1120px;margin:0 auto}
+ .wrap{padding:24px;max-width:1320px;margin:0 auto}
  .card{background:var(--branco);border:1px solid var(--linha);border-radius:14px;padding:22px;margin-bottom:16px;box-shadow:0 6px 20px rgba(11,58,94,.05)}
  label{display:block;font-size:.8rem;font-weight:600;color:#33454f;margin:12px 0 6px}
  input,select{width:100%;padding:11px 13px;border:1.5px solid var(--linha);border-radius:9px;font-size:.95rem;background:#fff;color:var(--txt)}
@@ -57,7 +57,11 @@ module.exports = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
  .tag{padding:3px 11px;border-radius:999px;font-size:.74rem;font-weight:700}
  .tag.on{background:var(--verde-bg);color:#0f6b41}.tag.off{background:#eef1f4;color:#5b7183}
  .tag.pago{background:var(--verde-bg);color:#0f6b41}.tag.aguard{background:#fdf0d9;color:#8a5a00}.tag.insc{background:#eef1f4;color:#456}
- .row-actions{display:flex;gap:8px;align-items:center}
+ .row-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+ .row-actions button{white-space:nowrap;line-height:1.2}
+ button.del{font-size:.8rem;padding:7px 12px}
+ .conc-acoes{flex-basis:100%;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;border-top:1px solid var(--linha);padding-top:14px;margin-top:2px}
+ .conc h3 .tag{vertical-align:middle;position:relative;top:-2px;margin-left:4px}
  .checkline{display:flex;align-items:center;gap:9px;margin-top:14px}
  .checkline input{width:auto}
  .etapa-box{border:1px solid var(--linha);border-radius:12px;padding:14px;margin-bottom:12px;background:#fff}
@@ -966,7 +970,7 @@ module.exports = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
           <div class="meta">\${esc(c.orgao||'')} &middot; \${c.inscritos} inscritos (\${c.pagos} pagos) &middot; taxa \${esc(c.taxa||'-')}</div>
           <div class="meta">Link: <a href="/concurso.html?c=\${esc(c.slug)}" target="_blank">/concurso.html?c=\${esc(c.slug)}</a> <button class="mini" onclick='copiarLink(\${JSON.stringify(c.slug)})'>Copiar link</button></div>
         </div>
-        <div class="row-actions"><button class="mini" onclick='abrirPagamento(\${JSON.stringify(c.id)})'>Pagamento</button><button class="mini" onclick='abrirImport(\${JSON.stringify(c.id)})'>Importar Excel</button><button class="mini" onclick='gerarLogins(\${JSON.stringify(c.id)})'>Gerar acessos</button><button class="mini" onclick='abrirEtapas(\${JSON.stringify(c.id)})'>Etapas / Docs</button><button class="mini" onclick='abrirFormulario(\${JSON.stringify(c.id)})'>Formulário</button><button class="mini" onclick='abrirIsencoes(\${JSON.stringify(c.id)})'>Isenções</button><button class="mini" onclick='abrirPcd(\${JSON.stringify(c.id)})'>PcD / Laudos</button><button class="mini" onclick='abrirCartoes(\${JSON.stringify(c.id)})'>Cartões-resposta</button><button class="mini" onclick='abrirEmailMassa(\${JSON.stringify(c.id)})'>Avisar por e-mail</button><button class="mini" onclick='editarConcurso(\${JSON.stringify(c.id)})'>Editar</button><button class="mini" onclick='duplicarConcurso(\${JSON.stringify(c.id)})'>Duplicar</button><button class="del" onclick='limparCandidatos(\${JSON.stringify(c.id)})'>Excluir candidatos</button><button class="del" onclick='excluirConcurso(\${JSON.stringify(c.id)})'>Excluir</button></div>
+        <div class="conc-acoes"><div class="row-actions"><button class="mini" onclick='abrirPagamento(\${JSON.stringify(c.id)})'>Pagamento</button><button class="mini" onclick='abrirImport(\${JSON.stringify(c.id)})'>Importar Excel</button><button class="mini" onclick='gerarLogins(\${JSON.stringify(c.id)})'>Gerar acessos</button><button class="mini" onclick='abrirEtapas(\${JSON.stringify(c.id)})'>Etapas / Docs</button><button class="mini" onclick='abrirFormulario(\${JSON.stringify(c.id)})'>Formulário</button><button class="mini" onclick='abrirIsencoes(\${JSON.stringify(c.id)})'>Isenções</button><button class="mini" onclick='abrirPcd(\${JSON.stringify(c.id)})'>PcD / Laudos</button><button class="mini" onclick='abrirCartoes(\${JSON.stringify(c.id)})'>Cartões-resposta</button><button class="mini" onclick='abrirEmailMassa(\${JSON.stringify(c.id)})'>Avisar por e-mail</button><button class="mini" onclick='editarConcurso(\${JSON.stringify(c.id)})'>Editar</button><button class="mini" onclick='duplicarConcurso(\${JSON.stringify(c.id)})'>Duplicar</button></div><div class="row-actions"><button class="del" onclick='limparCandidatos(\${JSON.stringify(c.id)})'>Excluir candidatos</button><button class="del" onclick='excluirConcurso(\${JSON.stringify(c.id)})'>Excluir</button></div></div>
       </div>\`).join('') || '<p class="hint">Nenhum concurso ainda. Clique em "Novo concurso".</p>';
     // popular filtro de inscritos
     $('filtro_concurso').innerHTML = '<option value="">Todos os concursos</option>' + concursos.map(c=>'<option value="'+c.id+'">'+esc(c.titulo)+'</option>').join('');
