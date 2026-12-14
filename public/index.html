@@ -7,136 +7,203 @@
 <meta name="description" content="Inscrições online para concursos públicos e processos seletivos. Seguras, transparentes e organizadas pela Seletrix.">
 <link rel="icon" href="/logo.png" type="image/png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
   :root{
-    --navy:#0b3a5e; --navy2:#0a2f4d; --azul:#12558a; --azul-claro:#2f7bb8;
-    --ouro:#c8a94b; --verde:#1f9d5b; --verde-bg:#e7f6ee;
-    --papel:#eef2f6; --branco:#ffffff; --linha:#dbe4ec;
-    --txt:#16242f; --suave:#5b7183; --sombra:0 10px 30px rgba(11,58,94,.08);
+    --navy:#0b2d4f; --navy2:#071f38; --navy3:#0e3a63; --azul:#1468b3;
+    --teal:#1fd1b2; --teal2:#14b89b; --ouro:#f2b632;
+    --papel:#eef3f8; --branco:#ffffff; --linha:#dde6ee;
+    --txt:#14222e; --suave:#5b7183; --sombra:0 12px 34px rgba(11,45,79,.10);
   }
   *{box-sizing:border-box;margin:0;padding:0}
   html{scroll-behavior:smooth}
   body{font-family:'Inter',-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:var(--papel);color:var(--txt);line-height:1.55}
-  h1,h2,h3,.disp{font-family:'Sora',sans-serif;letter-spacing:-.01em}
+  h1,h2,h3,.disp{font-family:'Poppins','Inter',sans-serif;letter-spacing:-.01em}
   a{color:var(--azul)}
 
-  /* faixa superior fina (detalhe institucional) */
-  .faixa{height:4px;background:linear-gradient(90deg,var(--navy),var(--azul) 55%,var(--ouro))}
+  /* topo */
+  .topbar{background:var(--branco);box-shadow:0 1px 0 var(--linha);position:relative;z-index:3}
+  .topbar-in{max-width:1180px;margin:0 auto;padding:12px 24px;display:flex;align-items:center;justify-content:space-between;gap:16px}
+  .brand{display:flex;align-items:center;gap:14px;min-width:0}
+  .brand .emblema{height:48px;width:auto;flex:none;object-fit:contain}
+  .brand .nome{font-family:'Poppins';font-weight:800;font-size:1.6rem;color:var(--navy);letter-spacing:-.02em;line-height:1}
+  .brand .sep{width:1px;height:28px;background:var(--linha)}
+  .brand .sub{font-size:.8rem;color:#3b5266;letter-spacing:.04em;text-transform:uppercase;font-weight:500}
+  .area-link{display:inline-flex;align-items:center;gap:10px;background:var(--navy);color:#fff;text-decoration:none;font-weight:700;font-size:.95rem;padding:12px 22px;border-radius:10px;transition:.15s;white-space:nowrap}
+  .area-link:hover{background:var(--navy3)}
+  .ic{width:18px;height:18px;flex:none}
+  @media(max-width:720px){.brand .sep,.brand .sub{display:none}.brand .nome{font-size:1.3rem}.area-link{padding:10px 14px;font-size:.85rem}}
 
-  /* barra de navegação */
-  .topbar{background:var(--branco);border-bottom:1px solid var(--linha)}
-  .topbar-in{max-width:1080px;margin:0 auto;padding:14px 20px;display:flex;align-items:center;justify-content:space-between}
-  .brand{display:flex;align-items:center;gap:11px}
-  .brand .emblema{height:42px;width:auto;flex:none;object-fit:contain}
-  .brand .nome{font-family:'Sora';font-weight:800;font-size:1.25rem;color:var(--navy);letter-spacing:-.02em}
-  .brand .sub{font-size:.7rem;color:var(--suave);letter-spacing:.06em;text-transform:uppercase;margin-top:-2px}
-  .area-link{display:inline-flex;align-items:center;gap:7px;background:var(--navy,#0b3a5e);border:1px solid var(--navy,#0b3a5e);color:#fff;text-decoration:none;font-weight:700;font-size:.9rem;padding:10px 18px;border-radius:9px;transition:.15s}
-  .area-link:hover{opacity:.9}
-  .hero-area{display:inline-flex;align-items:center;gap:8px;margin-top:18px;background:#fff;color:#0b3a5e;text-decoration:none;font-weight:800;font-size:1rem;padding:13px 22px;border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.15)}
-  .hero-area:hover{transform:translateY(-1px)}
-  .hero-cad{background:#1b8a5a;color:#fff}
-  .hero-hint{font-size:.82rem;opacity:.85;margin-top:8px}
+  /* herói */
+  .hero{position:relative;overflow:hidden;color:#fff;
+    background:radial-gradient(ellipse at 15% 0%,rgba(31,209,178,.10),transparent 45%),linear-gradient(120deg,var(--navy2) 0%,var(--navy) 55%,#0b4a6e 100%)}
+  .hero-in{position:relative;z-index:2;max-width:1180px;margin:0 auto;padding:46px 24px 54px;display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:20px;align-items:center}
+  .pill{display:inline-flex;align-items:center;gap:9px;border:1px solid rgba(31,209,178,.55);background:rgba(31,209,178,.08);
+    padding:8px 18px;border-radius:999px;font-size:.92rem;font-weight:500;margin-bottom:22px}
+  .pill .dot{width:9px;height:9px;border-radius:50%;background:var(--teal);box-shadow:0 0 0 4px rgba(31,209,178,.18)}
+  .hero h1{font-size:3.2rem;font-weight:800;line-height:1.06}
+  .hero h1 .dest{color:var(--teal);display:block}
+  .hero .traco{width:110px;height:5px;border-radius:4px;background:var(--teal);margin:18px 0 18px}
+  .hero .lead{font-size:1.18rem;opacity:.92;max-width:600px}
+  .acoes{display:flex;gap:12px;flex-wrap:wrap;margin-top:26px}
+  .btn-h{display:inline-flex;align-items:center;gap:9px;text-decoration:none;font-weight:700;font-size:.9rem;padding:14px 16px;border-radius:10px;transition:.15s;white-space:nowrap}
+  .btn-h:hover{transform:translateY(-1px)}
+  .btn-h.claro{background:#fff;color:var(--navy);box-shadow:0 8px 24px rgba(0,0,0,.18)}
+  .btn-h.teal{background:var(--teal);color:var(--navy2);box-shadow:0 8px 24px rgba(31,209,178,.28)}
+  .btn-h.teal:hover{background:#3be0c4}
+  .dica{display:flex;align-items:center;gap:16px;margin-top:24px;font-size:.98rem;opacity:.9;max-width:600px}
+  .dica .ic{width:34px;height:34px;color:var(--teal);flex:none}
+  .dica .barra{width:1px;align-self:stretch;background:rgba(255,255,255,.3)}
+  .pontos{position:absolute;left:22px;bottom:22px;width:130px;height:90px;z-index:1;opacity:.7;
+    background-image:radial-gradient(circle,var(--teal) 2px,transparent 2.5px);background-size:24px 24px}
 
-  /* herói institucional */
-  .hero{position:relative;background:linear-gradient(135deg,var(--navy),var(--navy2));color:#fff;overflow:hidden}
-  .hero::after{content:"";position:absolute;inset:0;opacity:.5;pointer-events:none;z-index:0;
-    background-image:radial-gradient(circle at 1px 1px, rgba(255,255,255,.10) 1px, transparent 0);background-size:22px 22px}
-  .hero-in{position:relative;z-index:1;max-width:1080px;margin:0 auto;padding:56px 20px 60px;text-align:center}
-  .hero .pill{display:inline-flex;align-items:center;gap:8px;background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.18);
-    padding:7px 16px;border-radius:999px;font-size:.82rem;font-weight:600;letter-spacing:.02em;margin-bottom:22px}
-  .hero .pill .dot{width:8px;height:8px;border-radius:50%;background:var(--ouro)}
-  .hero h1{font-size:2.35rem;font-weight:800;line-height:1.12;max-width:760px;margin:0 auto}
-  .hero p{margin:16px auto 0;max-width:560px;font-size:1.08rem;opacity:.9}
-  @media(max-width:620px){.hero h1{font-size:1.75rem}.hero-in{padding:42px 18px 46px}}
+  /* lado direito: ilustração + recursos */
+  .visual{position:relative;min-height:420px}
+  .arco{position:absolute;inset:-60px -200px -80px 40px;border-radius:50%;border-left:3px solid var(--teal);opacity:.9;
+    background:radial-gradient(circle at 70% 50%,rgba(255,255,255,.10),rgba(255,255,255,.02) 60%)}
+  .folha{position:absolute;right:-30px;top:30px;width:360px;max-width:80%;filter:drop-shadow(0 24px 40px rgba(0,0,0,.35))}
+  .recursos{position:relative;z-index:2;display:flex;flex-direction:column;gap:14px;padding-top:10px}
+  .rec{display:flex;align-items:center;gap:16px;width:250px;padding:14px 18px;border-radius:16px;
+    background:rgba(9,36,64,.72);border:1px solid rgba(31,209,178,.35);backdrop-filter:blur(6px);font-weight:600;font-size:1rem;line-height:1.25}
+  .rec svg{width:34px;height:34px;color:var(--teal);flex:none}
+  .rec:nth-child(2){margin-left:-14px}.rec:nth-child(3){margin-left:-28px}.rec:nth-child(4){margin-left:-42px}
+  @media(max-width:960px){
+    .hero-in{grid-template-columns:minmax(0,1fr)}
+    .visual{min-height:0}
+    .arco,.folha{display:none}
+    .recursos{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+    .rec,.rec:nth-child(n){width:auto;margin-left:0}
+    .hero h1{font-size:2.5rem}
+  }
+  @media(max-width:560px){.hero h1{font-size:2rem}.recursos{grid-template-columns:1fr}.btn-h{width:100%;justify-content:center;white-space:normal;text-align:center}.pontos,.marca-agua{display:none}.hero-in{padding:34px 18px 40px}.wrap{padding:34px 16px 50px}}
 
   /* conteúdo */
-  .wrap{max-width:1080px;margin:0 auto;padding:44px 20px 30px}
+  .conteudo-bg{position:relative;overflow:hidden}
+  .conteudo-bg::before{content:"";position:absolute;right:-120px;bottom:-120px;width:360px;height:360px;border-radius:50%;
+    background:linear-gradient(135deg,var(--teal),var(--navy));opacity:.9;clip-path:polygon(40% 0,100% 0,100% 100%,0 100%);z-index:0}
+  .marca-agua{position:absolute;right:6%;top:40px;width:300px;opacity:.13;color:var(--azul);z-index:0;pointer-events:none}
+  .wrap{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:44px 24px 60px}
   .section-head{margin-bottom:22px}
-  .section-head h2{font-size:1.4rem;color:var(--navy);display:flex;align-items:center;gap:12px}
-  .section-head h2::before{content:"";width:5px;height:22px;background:var(--ouro);border-radius:3px;display:inline-block}
-  .section-head p{color:var(--suave);margin-top:6px;font-size:.98rem}
+  .section-head h2{font-size:1.65rem;color:var(--navy);display:flex;align-items:center;gap:12px}
+  .section-head h2::before{content:"";width:5px;height:26px;background:var(--ouro);border-radius:3px;display:inline-block}
+  .section-head p{color:var(--suave);margin-top:4px;font-size:1rem}
 
-  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:20px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:22px}
   @media(max-width:520px){.grid{grid-template-columns:1fr}}
 
-  .card{background:var(--branco);border:1px solid var(--linha);border-radius:16px;box-shadow:var(--sombra);
-    display:flex;flex-direction:column;overflow:hidden;transition:transform .16s, box-shadow .16s}
-  .card:hover{transform:translateY(-3px);box-shadow:0 16px 40px rgba(11,58,94,.14)}
-  .card-bar{height:6px;background:linear-gradient(90deg,var(--azul),var(--azul-claro))}
-  .card-body{padding:22px;display:flex;flex-direction:column;flex:1}
-  .card .orgao{font-size:.72rem;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--azul)}
-  .orgao-linha{display:flex;align-items:center;gap:9px;margin-bottom:2px}
-  .brasao{width:30px;height:30px;object-fit:contain;border-radius:5px;border:1px solid var(--linha);background:#fff;flex:none}
-  .card h3{font-size:1.18rem;color:var(--navy);margin:8px 0 12px;line-height:1.25}
-  .badge{align-self:flex-start;display:inline-flex;align-items:center;gap:7px;background:var(--verde-bg);color:#0f6b41;
-    font-size:.76rem;font-weight:700;padding:5px 12px;border-radius:999px;margin-bottom:16px}
-  .badge .dot{width:7px;height:7px;border-radius:50%;background:var(--verde)}
+  .card{background:var(--branco);border-radius:16px;box-shadow:var(--sombra);display:flex;flex-direction:column;overflow:hidden;transition:transform .16s, box-shadow .16s;border:1px solid #e6edf3}
+  .card:hover{transform:translateY(-3px);box-shadow:0 18px 44px rgba(11,45,79,.16)}
+  .card-bar{height:5px;background:linear-gradient(90deg,var(--navy3),var(--azul))}
+  .card-body{padding:22px 26px 24px;display:flex;flex-direction:column;flex:1}
+  .card .orgao{font-size:.8rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--navy)}
+  .orgao-linha{display:flex;align-items:center;gap:12px;margin-bottom:4px}
+  .brasao{width:32px;height:32px;object-fit:contain;flex:none}
+  .orgao-linha .div{width:1px;height:22px;background:var(--linha)}
+  .card h3{font-size:1.3rem;color:var(--navy);margin:6px 0 12px;line-height:1.25}
+  .badge{align-self:flex-start;display:inline-flex;align-items:center;gap:7px;background:#e6f8f3;color:#0b7a64;
+    font-size:.85rem;font-weight:700;padding:5px 13px;border-radius:8px;margin-bottom:16px}
+  .badge .dot{width:7px;height:7px;border-radius:50%;background:var(--teal2)}
+  .badge.amber{background:#fdf0d9;color:#8a5a00}.badge.amber .dot{background:#e8a23d}
+  .badge.gray{background:#eaf0f6;color:var(--navy)}.badge.gray .dot{display:none}
+  .badge.gray::before{content:"✓";font-weight:800}
   .info{list-style:none;border-top:1px solid var(--linha);margin-top:auto}
-  .info li{display:flex;justify-content:space-between;gap:14px;padding:10px 0;border-bottom:1px solid var(--linha);font-size:.9rem}
-  .info li span{color:var(--suave)}
-  .info li strong{color:var(--txt);font-weight:600;text-align:right}
-  .cta{margin-top:18px;display:inline-flex;align-items:center;justify-content:center;gap:8px;
-    background:var(--navy);color:#fff;text-decoration:none;font-family:'Sora';font-weight:700;font-size:.96rem;
+  .info li{display:flex;justify-content:space-between;gap:14px;padding:11px 0;border-bottom:1px solid var(--linha);font-size:.95rem}
+  .info li:last-child{border-bottom:none}
+  .info li span{color:#3b5266}
+  .info li strong{color:var(--txt);font-weight:700;text-align:right}
+  .cta{margin-top:16px;display:inline-flex;align-items:center;justify-content:center;gap:8px;
+    background:var(--navy);color:#fff;text-decoration:none;font-family:'Poppins';font-weight:600;font-size:.96rem;
     padding:13px 18px;border-radius:11px;transition:.15s}
-  .cta:hover{background:var(--azul)}
+  .cta:hover{background:var(--navy3)}
+  .cta.sec{background:#eef3f8;color:var(--navy)}.cta.sec:hover{background:#e1eaf3}
 
   .empty{background:var(--branco);border:1px dashed var(--linha);border-radius:16px;padding:52px 24px;text-align:center;color:var(--suave)}
   .empty .ico{font-size:34px;opacity:.5;margin-bottom:10px}
-  .badge.amber{background:#fdf0d9;color:#8a5a00}.badge.amber .dot{background:#e8a23d}
-  .badge.gray{background:#eef1f4;color:#5b7183}.badge.gray .dot{background:#9aa9b5}
-  .cta.sec{background:#eef2f6;color:var(--navy)}.cta.sec:hover{background:#e3ebf2}
-  .sec-block{margin-bottom:34px}
+  .sec-block{margin-bottom:40px}
 
-  footer{border-top:1px solid var(--linha);background:var(--branco);margin-top:36px}
-  .foot-in{max-width:1080px;margin:0 auto;padding:26px 20px;display:flex;flex-wrap:wrap;gap:14px;justify-content:space-between;align-items:center}
+  footer{background:var(--navy2);color:#c9d6e2}
+  .foot-in{max-width:1180px;margin:0 auto;padding:26px 24px;display:flex;flex-wrap:wrap;gap:14px;justify-content:space-between;align-items:center}
   .foot-in .fb{display:flex;align-items:center;gap:10px}
-  .foot-in .fb .nome{font-family:'Sora';font-weight:800;color:var(--navy)}
-  .foot-in .fmeta{font-size:.82rem;color:var(--suave)}
-  .foot-in a{color:var(--azul);text-decoration:none;font-weight:600;font-size:.9rem}
+  .foot-in .fb .nome{font-family:'Poppins';font-weight:700;color:#fff}
+  .foot-in .fmeta{font-size:.85rem;color:#9fb3c6}
+  .foot-in a{color:var(--teal);text-decoration:none;font-weight:600;font-size:.9rem}
 </style>
 </head>
 <body>
-<div class="faixa"></div>
 
 <header class="topbar">
   <div class="topbar-in">
     <div class="brand">
-      <img class="emblema" src="/logo.png" alt="Seletrix — Organização e Serviços" width="42" height="42">
-      <div>
-        <div class="nome">Seletrix</div>
-        <div class="sub">Organização e Serviços</div>
-      </div>
+      <img class="emblema" src="/logo.png" alt="Seletrix" width="48" height="48">
+      <div class="nome">Seletrix</div>
+      <span class="sep"></span>
+      <div class="sub">Organização de Concursos Públicos</div>
     </div>
-    <a class="area-link" href="/candidato.html">👤 Área do Candidato</a>
+    <a class="area-link" href="/candidato.html"><svg class="ic" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="7.5" r="4.5"/><path d="M3 21c0-4.4 4-7.5 9-7.5s9 3.1 9 7.5z"/></svg>Área do Candidato</a>
   </div>
 </header>
 
 <section class="hero">
+  <div class="pontos"></div>
   <div class="hero-in">
-    <div class="pill"><span class="dot"></span> Inscrições online, seguras e transparentes</div>
-    <h1>Concursos Públicos e Processos Seletivos</h1>
-    <p>Realize sua inscrição de forma simples e acompanhe todas as etapas em um só lugar.</p>
-    <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center">
-    <a class="hero-area" href="/candidato.html" id="hero_area">👤 Já tenho cadastro — acessar Área do Candidato →</a>
-    <a class="hero-area hero-cad" href="/candidato.html?cadastro=1" id="hero_cad">✍️ Criar meu cadastro</a>
+    <div>
+      <div class="pill"><span class="dot"></span> Inscrições online, seguras e transparentes</div>
+      <h1>Concursos Públicos e <span class="dest">Processos Seletivos</span></h1>
+      <div class="traco"></div>
+      <p class="lead">Realize sua inscrição de forma simples e acompanhe todas as etapas em um só lugar.</p>
+      <div class="acoes">
+        <a class="btn-h claro" href="/candidato.html" id="hero_area"><svg class="ic" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="7.5" r="4.5"/><path d="M3 21c0-4.4 4-7.5 9-7.5s9 3.1 9 7.5z"/></svg>Já tenho cadastro — acessar Área do Candidato <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></a>
+        <a class="btn-h teal" href="/candidato.html?cadastro=1" id="hero_cad"><svg class="ic" viewBox="0 0 24 24" fill="currentColor"><circle cx="10" cy="7.5" r="4.5"/><path d="M1.5 21c0-4.4 3.8-7.5 8.5-7.5 1.7 0 3.2.4 4.5 1.1V21z"/><path d="M19 13v3h3v2h-3v3h-2v-3h-3v-2h3v-3z"/></svg>Criar meu cadastro</a>
+      </div>
+      <div class="dica">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/><path d="M7 13h2M11 13h2M15 13h2M7 16.5h2M11 16.5h2"/></svg>
+        <span class="barra"></span>
+        <span>Faça seu cadastro uma vez e use nas inscrições. Acompanhe a 2ª via do boleto, documentos e resultados.</span>
+      </div>
     </div>
-    <p class="hero-hint">Faça seu cadastro uma vez e use nas inscrições. Acompanhe 2ª via do boleto, documentos e resultados.</p>
+    <div class="visual" aria-hidden="true">
+      <div class="arco"></div>
+      <svg class="folha" viewBox="0 0 360 420">
+        <g transform="rotate(-8 180 210)">
+          <rect x="40" y="30" width="280" height="370" rx="10" fill="#f7fafc"/>
+          <rect x="62" y="54" width="150" height="10" rx="5" fill="#c9d6e2"/>
+          <rect x="62" y="74" width="100" height="8" rx="4" fill="#dde6ee"/>
+          <g font-family="Inter,Arial" font-size="9" font-weight="700" fill="#8aa0b4" text-anchor="middle">
+            <text x="70" y="113" fill="#9fb3c6">01</text><circle cx="100" cy="110" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="100" y="113">A</text><circle cx="144" cy="110" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="144" y="113">B</text><circle cx="188" cy="110" r="9" fill="#1468b3"/><circle cx="232" cy="110" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="232" y="113">D</text><circle cx="276" cy="110" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="276" y="113">E</text><text x="70" y="140" fill="#9fb3c6">02</text><circle cx="100" cy="137" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="100" y="140">A</text><circle cx="144" cy="137" r="9" fill="#1468b3"/><circle cx="188" cy="137" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="188" y="140">C</text><circle cx="232" cy="137" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="232" y="140">D</text><circle cx="276" cy="137" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="276" y="140">E</text><text x="70" y="167" fill="#9fb3c6">03</text><circle cx="100" cy="164" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="100" y="167">A</text><circle cx="144" cy="164" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="144" y="167">B</text><circle cx="188" cy="164" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="188" y="167">C</text><circle cx="232" cy="164" r="9" fill="#1468b3"/><circle cx="276" cy="164" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="276" y="167">E</text><text x="70" y="194" fill="#9fb3c6">04</text><circle cx="100" cy="191" r="9" fill="#1468b3"/><circle cx="144" cy="191" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="144" y="194">B</text><circle cx="188" cy="191" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="188" y="194">C</text><circle cx="232" cy="191" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="232" y="194">D</text><circle cx="276" cy="191" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="276" y="194">E</text><text x="70" y="221" fill="#9fb3c6">05</text><circle cx="100" cy="218" r="9" fill="#1468b3"/><circle cx="144" cy="218" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="144" y="221">B</text><circle cx="188" cy="218" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="188" y="221">C</text><circle cx="232" cy="218" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="232" y="221">D</text><circle cx="276" cy="218" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="276" y="221">E</text><text x="70" y="248" fill="#9fb3c6">06</text><circle cx="100" cy="245" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="100" y="248">A</text><circle cx="144" cy="245" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="144" y="248">B</text><circle cx="188" cy="245" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="188" y="248">C</text><circle cx="232" cy="245" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="232" y="248">D</text><circle cx="276" cy="245" r="9" fill="#1468b3"/><text x="70" y="275" fill="#9fb3c6">07</text><circle cx="100" cy="272" r="9" fill="#1468b3"/><circle cx="144" cy="272" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="144" y="275">B</text><circle cx="188" cy="272" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="188" y="275">C</text><circle cx="232" cy="272" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="232" y="275">D</text><circle cx="276" cy="272" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="276" y="275">E</text><text x="70" y="302" fill="#9fb3c6">08</text><circle cx="100" cy="299" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="100" y="302">A</text><circle cx="144" cy="299" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="144" y="302">B</text><circle cx="188" cy="299" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="188" y="302">C</text><circle cx="232" cy="299" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="232" y="302">D</text><circle cx="276" cy="299" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="276" y="302">E</text><text x="70" y="329" fill="#9fb3c6">09</text><circle cx="100" cy="326" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="100" y="329">A</text><circle cx="144" cy="326" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="144" y="329">B</text><circle cx="188" cy="326" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="188" y="329">C</text><circle cx="232" cy="326" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="232" y="329">D</text><circle cx="276" cy="326" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="276" y="329">E</text><text x="70" y="356" fill="#9fb3c6">10</text><circle cx="100" cy="353" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="100" y="356">A</text><circle cx="144" cy="353" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="144" y="356">B</text><circle cx="188" cy="353" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="188" y="356">C</text><circle cx="232" cy="353" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="232" y="356">D</text><circle cx="276" cy="353" r="9" fill="none" stroke="#b8c7d6" stroke-width="1.4"/><text x="276" y="356">E</text>
+          </g>
+        </g>
+        <g transform="rotate(-35 300 120)">
+          <rect x="292" y="-40" width="18" height="190" rx="9" fill="#1d2a38"/>
+          <rect x="292" y="-40" width="18" height="40" rx="9" fill="#9fb3c6"/>
+          <path d="M292 150 L301 176 L310 150 Z" fill="#c9d6e2"/>
+          <circle cx="301" cy="175" r="2.5" fill="#0b2d4f"/>
+        </g>
+      </svg>
+      <div class="recursos">
+        <div class="rec"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></svg>Inscrição<br>100% online</div>
+        <div class="rec"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5l8 3v6c0 5-3.4 8.6-8 10-4.6-1.4-8-5-8-10v-6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>Segurança<br>dos seus dados</div>
+        <div class="rec"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2.5H6.5A2 2 0 0 0 4.5 4.5v15a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V8z"/><path d="M14 2.5V8h5.5M8 13h8M8 17h6"/></svg>Acompanhamento<br>completo</div>
+        <div class="rec"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 12a8.5 8.5 0 1 1-4.2-7.3"/><path d="M8 12l3 3 9-9"/></svg>Processos<br>transparentes</div>
+      </div>
+    </div>
   </div>
 </section>
 
+<div class="conteudo-bg">
+<svg class="marca-agua" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="4" width="15" height="18" rx="2"/><rect x="8.5" y="2.5" width="7" height="3.5" rx="1"/><path d="M8 11l1.2 1.2L11.5 10M13 11h3.5M8 15.5l1.2 1.2 2.3-2.2M13 15.5h3.5"/></svg>
 <main class="wrap" id="conteudo">
   <div class="empty" id="vazio" style="display:none">
     <div class="ico">🗂️</div>
     <p>No momento não há concursos disponíveis.<br>Volte em breve para conferir as próximas oportunidades.</p>
   </div>
 </main>
+</div>
 
 <footer>
   <div class="foot-in">
     <div class="fb">
       <span class="nome" id="ft_nome">Seletrix</span>
-      <span class="fmeta" id="ft_sub">· Organização de Processos Seletivos</span>
+      <span class="fmeta" id="ft_sub">· Organização de Concursos Públicos</span>
     </div>
     <div class="fmeta">© <span id="ano"></span> <span id="ft_nome2">Seletrix</span> · <a href="/candidato.html" id="ft_area">Área do Candidato</a></div>
   </div>
@@ -167,7 +234,7 @@
       cta = '<a class="cta sec" href="/concurso.html?c='+encodeURIComponent(c.slug)+'">Ver edital →</a>';
     }
     return '<article class="card"><div class="card-bar"></div><div class="card-body">'
-      + '<div class="orgao-linha">'+(c.brasao_url?'<img class="brasao" src="'+esc(c.brasao_url)+'" alt="">':'')+'<span class="orgao">'+esc(c.orgao||'Processo Seletivo')+'</span></div>'
+      + '<div class="orgao-linha">'+(c.brasao_url?'<img class="brasao" src="'+esc(c.brasao_url)+'" alt=""><span class="div"></span>':'')+'<span class="orgao">'+esc(c.orgao||'Processo Seletivo')+'</span></div>'
       + '<h3>'+esc(c.titulo)+'</h3>'
       + badge
       + '<ul class="info">'
