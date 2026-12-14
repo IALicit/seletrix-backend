@@ -1825,21 +1825,183 @@ function dispo(tipo, nome) {
   const ascii = n.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\x20-\x7e]/g, '_').replace(/[\\;]/g, '_');
   return tipo + '; filename="' + ascii + '"; filename*=UTF-8\'\'' + encodeURIComponent(n).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
 }
-function exigirSenha(req, res, next) {
-  const senha = process.env.ADMIN_PASSWORD;
-  if (!senha) return res.status(503).send('Defina ADMIN_PASSWORD.');
-  const [, b64] = (req.headers.authorization || '').split(' ');
-  const [, pass] = Buffer.from(b64 || '', 'base64').toString().split(':');
-  if (pass === senha) return next();
-  res.set('WWW-Authenticate', 'Basic realm="Seletrix Admin"');
-  return res.status(401).send('Acesso restrito.');
+// ---- Acesso ao painel: senha mestra (todas as empresas) ou usuário de uma empresa ----
+// Senha mestra = ADMIN_PASSWORD (qualquer usuário). Usuários de empresa ficam na tabela admin_usuarios
+// e só enxergam/alteram o que é da própria empresa (checado aqui, antes de qualquer rota /admin).
+const cacheAdmin = new Map(); // "login:senha" -> { ate, usuario }
+async function admTabela() {
+  await pool.query(`CREATE TABLE IF NOT EXISTS admin_usuarios (id SERIAL PRIMARY KEY, login TEXT UNIQUE, nome TEXT, senha_hash TEXT,
+    empresa_id INT, ativo BOOLEAN DEFAULT TRUE, criado_em TIMESTAMPTZ DEFAULT now(), ultimo_acesso TIMESTAMPTZ)`);
 }
+async function identificarAdmin(req) {
+  const senha = process.env.ADMIN_PASSWORD;
+  const [, b64] = (req.headers.authorization || '').split(' ');
+  const txt = Buffer.from(b64 || '', 'base64').toString();
+  const i = txt.indexOf(':'); if (i < 0) return null;
+  const login = txt.slice(0, i).trim().toLowerCase(), pass = txt.slice(i + 1);
+  if (senha && pass === senha) return { master: true, nome: 'Administrador geral', empresa_id: null };
+  if (!pool || !login || !pass) return null;
+  const k = login + ':' + pass, c = cacheAdmin.get(k);
+  if (c && c.ate > Date.now()) return c.usuario;
+  await admTabela();
+  const q = await pool.query('SELECT id, nome, senha_hash, empresa_id, ativo FROM admin_usuarios WHERE login=$1', [login]);
+  const u = q.rows[0];
+  if (!u || !u.ativo || !u.empresa_id || !verificaSenha(pass, u.senha_hash)) return null;
+  const usuario = { master: false, id: u.id, nome: u.nome || login, login, empresa_id: u.empresa_id };
+  cacheAdmin.set(k, { ate: Date.now() + 60e3, usuario });
+  pool.query('UPDATE admin_usuarios SET ultimo_acesso=now() WHERE id=$1', [u.id]).catch(() => {});
+  return usuario;
+}
+// SQL que devolve a empresa dona de cada tipo de registro
+const DONO = {
+  empresa: 'SELECT id AS e FROM empresas WHERE id=$1',
+  concurso: 'SELECT empresa_id AS e FROM concursos WHERE id=$1',
+  candidato: 'SELECT c.empresa_id AS e FROM candidatos k JOIN concursos c ON c.id=k.concurso_id WHERE k.id=$1',
+  fase: 'SELECT c.empresa_id AS e FROM recurso_fases f JOIN concursos c ON c.id=f.concurso_id WHERE f.id=$1',
+  recurso: 'SELECT c.empresa_id AS e FROM recursos r JOIN concursos c ON c.id=r.concurso_id WHERE r.id=$1',
+  titulo: 'SELECT c.empresa_id AS e FROM titulos t JOIN candidatos k ON k.id=t.candidato_id JOIN concursos c ON c.id=k.concurso_id WHERE t.id=$1',
+  pergunta: 'SELECT c.empresa_id AS e FROM form_perguntas p JOIN concursos c ON c.id=p.concurso_id WHERE p.id=$1',
+  etapa: 'SELECT c.empresa_id AS e FROM etapas t JOIN concursos c ON c.id=t.concurso_id WHERE t.id=$1',
+  arquivo: 'SELECT c.empresa_id AS e FROM etapa_arquivos a JOIN etapas t ON t.id=a.etapa_id JOIN concursos c ON c.id=t.concurso_id WHERE a.id=$1',
+  documento: 'SELECT c.empresa_id AS e FROM documentos d JOIN concursos c ON c.id=d.concurso_id WHERE d.id=$1',
+  escola: 'SELECT c.empresa_id AS e FROM escolas s JOIN concursos c ON c.id=s.concurso_id WHERE s.id=$1',
+  sala: 'SELECT c.empresa_id AS e FROM salas a JOIN escolas s ON s.id=a.escola_id JOIN concursos c ON c.id=s.concurso_id WHERE a.id=$1',
+  questao: 'SELECT COALESCE(q.empresa_id, c.empresa_id) AS e FROM questoes q LEFT JOIN concursos c ON c.id=q.concurso_id WHERE q.id=$1',
+  prova: 'SELECT c.empresa_id AS e FROM provas_online p JOIN concursos c ON c.id=p.concurso_id WHERE p.id=$1',
+  banca: 'SELECT empresa_id AS e FROM red_bancas WHERE id=$1',
+  texto: 'SELECT b.empresa_id AS e FROM red_textos t JOIN red_bancas b ON b.id=t.banca_id WHERE t.id=$1',
+  correcao: 'SELECT b.empresa_id AS e FROM red_correcoes r JOIN red_bancas b ON b.id=r.banca_id WHERE r.id=$1',
+  professor: 'SELECT empresa_id AS e FROM professores WHERE id=$1',
+  vista: 'SELECT empresa_id AS e FROM vista_conjuntos WHERE id=$1',
+};
+async function ehDaEmpresa(tipo, ids, emp) {
+  const lista = (Array.isArray(ids) ? ids : [ids]).map((x) => parseInt(x)).filter((x) => x > 0);
+  for (const id of lista) {
+    const q = await pool.query(DONO[tipo], [id]).catch(() => ({ rows: [] }));
+    if (!q.rows.length || Number(q.rows[0].e) !== Number(emp)) return false;
+  }
+  return true;
+}
+// Rotas /admin liberadas para usuário de empresa, com o tipo do :id do caminho (null = sem id).
+const ROTAS_EMPRESA = [
+  [/^\/admin$/, null], [/^\/admin\/eu\.json$/, null], [/^\/admin\/empresas\.json$/, null],
+  [/^\/admin\/empresa$/, null], [/^\/admin\/empresa\/(\d+)\/logo$/, 'empresa'],
+  [/^\/admin\/concursos\.json$/, null], [/^\/admin\/concurso$/, null], [/^\/admin\/concurso\/(\d+)(\/.*)?$/, 'concurso'],
+  [/^\/admin\/(?:inscrito|candidato|cobranca)\/(\d+)(\/.*)?$/, 'candidato'],
+  [/^\/admin\/(?:recurso-fases\.json|recursos\.json|recursos\/anexos\.zip|inscritos\.json|inscritos\.csv|provas\.json|prova\.html)$/, null],
+  [/^\/admin\/relatorio\/[a-z-]+\.(?:json|csv|html)$/, null],
+  [/^\/admin\/recurso-fase$/, null], [/^\/admin\/recurso-fase\/(\d+)(\/.*)?$/, 'fase'], [/^\/admin\/recurso\/(\d+)(\/.*)?$/, 'recurso'],
+  [/^\/admin\/cadastros\.(?:json|csv)$/, null], [/^\/admin\/titulo\/(\d+)(\/.*)?$/, 'titulo'],
+  [/^\/admin\/form-pergunta\/(\d+)$/, 'pergunta'], [/^\/admin\/etapa\/(\d+)(\/.*)?$/, 'etapa'], [/^\/admin\/arquivo\/(\d+)$/, 'arquivo'],
+  [/^\/admin\/documento\/(\d+)$/, 'documento'], [/^\/admin\/escola\/(\d+)(\/.*)?$/, 'escola'], [/^\/admin\/sala\/(\d+)$/, 'sala'],
+  [/^\/admin\/(?:alocar|desalocar)$/, null],
+  [/^\/admin\/questoes\.json$/, null], [/^\/admin\/questao$/, null], [/^\/admin\/questao\/(\d+)(\/.*)?$/, 'questao'],
+  [/^\/admin\/prova$/, null], [/^\/admin\/prova\/(\d+)(\/.*)?$/, 'prova'],
+  [/^\/admin\/redacao\/bancas\.json$/, null], [/^\/admin\/redacao\/banca$/, null], [/^\/admin\/redacao\/banca\/(\d+)(\/.*)?$/, 'banca'],
+  [/^\/admin\/redacao\/texto\/(\d+)(\/.*)?$/, 'texto'], [/^\/admin\/redacao\/correcao\/(\d+)(\/.*)?$/, 'correcao'],
+  [/^\/admin\/professores\.json$/, null], [/^\/admin\/professor$/, null], [/^\/admin\/professor\/(\d+)$/, 'professor'],
+  [/^\/admin\/professores\/(?:novas-senhas|senha-inicial|importar)$/, null],
+  [/^\/admin\/vista\/conjuntos$/, null], [/^\/admin\/vista\/conjunto$/, null], [/^\/admin\/vista\/conjunto\/(\d+)(\/.*)?$/, 'vista'],
+];
+// Rotas que listam por concurso: para usuário de empresa o concurso é obrigatório (senão listaria tudo).
+const PEDE_CONCURSO = /^\/admin\/(?:recurso-fases\.json|recursos\.json|recursos\/anexos\.zip|provas\.json|prova\.html|relatorio\/.*)$/;
+async function escopoEmpresa(req, u) {
+  const p = req.path, E = u.empresa_id, b = req.body || {}, q = req.query || {};
+  const rota = ROTAS_EMPRESA.find(([re]) => re.test(p));
+  if (!rota) return false;
+  const [re, tipo] = rota;
+  if (tipo) { const m = p.match(re); if (!(await ehDaEmpresa(tipo, m[1], E))) return false; }
+  // empresa: só edita a própria, não cria nem exclui
+  if (p === '/admin/empresa' && Number(b.id) !== Number(E)) return false;
+  if (/^\/admin\/empresa\//.test(p) && req.method === 'DELETE') return false;
+  // listas por empresa: força a empresa do usuário
+  if ('empresa' in q || /^\/admin\/(?:concursos\.json|cadastros\.(?:json|csv)|questoes\.json|redacao\/bancas\.json|professores\.json)$/.test(p)) q.empresa = String(E);
+  if (PEDE_CONCURSO.test(p) && !q.concurso) return false;
+  // referências por query
+  if (q.concurso && !(await ehDaEmpresa('concurso', q.concurso, E))) return false;
+  if (q.sala && /^\d+$/.test(String(q.sala)) && !(await ehDaEmpresa('sala', q.sala, E))) return false;
+  if (q.fase && !(await ehDaEmpresa('fase', q.fase, E))) return false;
+  if (q.ids && !(await ehDaEmpresa('questao', String(q.ids).split(','), E))) return false;
+  // referências no corpo
+  if (req.method !== 'GET') {
+    if ('empresa_id' in b || /^\/admin\/(?:concurso|questao|redacao\/banca|professor|professores\/(?:senha-inicial|importar))$/.test(p)) b.empresa_id = E;
+    if (b.concurso_id && !(await ehDaEmpresa('concurso', b.concurso_id, E))) return false;
+    const porRota = { '/admin/concurso': 'concurso', '/admin/recurso-fase': 'fase', '/admin/questao': 'questao', '/admin/prova': 'prova',
+      '/admin/redacao/banca': 'banca', '/admin/professor': 'professor' };
+    if (porRota[p] && b.id && !(await ehDaEmpresa(porRota[p], b.id, E))) return false;
+    if (b.sala_id && !(await ehDaEmpresa('sala', b.sala_id, E))) return false;
+    if (Array.isArray(b.sala_ids) && !(await ehDaEmpresa('sala', b.sala_ids, E))) return false;
+    if (Array.isArray(b.candidato_ids) && !(await ehDaEmpresa('candidato', b.candidato_ids, E))) return false;
+    if (/^\/admin\/professores\//.test(p) && Array.isArray(b.ids) && !(await ehDaEmpresa('professor', b.ids, E))) return false;
+    if (b.destino_id && /^\/admin\/redacao\/banca\//.test(p) && !(await ehDaEmpresa('banca', b.destino_id, E))) return false;
+    if (/^\/admin\/redacao\/correcao\//.test(p)) for (const k of ['de', 'para']) if (b[k] && !(await ehDaEmpresa('professor', b[k], E))) return false;
+    if (Array.isArray(b.questao_ids) && b.questao_ids.length && !(await ehDaEmpresa('questao', b.questao_ids, E))) return false;
+    if (p === '/admin/vista/conjunto' && b.ref) {
+      const ref = String(b.ref).trim().toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
+      const v = await pool.query('SELECT empresa_id FROM vista_conjuntos WHERE ref=$1', [ref]).catch(() => ({ rows: [] }));
+      if (v.rows.length && Number(v.rows[0].empresa_id) !== Number(E)) return false;
+    }
+  }
+  return true;
+}
+async function exigirSenha(req, res, next) {
+  try {
+    if (!process.env.ADMIN_PASSWORD) return res.status(503).send('Defina ADMIN_PASSWORD.');
+    const u = await identificarAdmin(req);
+    if (!u) { res.set('WWW-Authenticate', 'Basic realm="Seletrix Admin"'); return res.status(401).send('Acesso restrito.'); }
+    req.admin = u;
+    if (!u.master && !(await escopoEmpresa(req, u)))
+      return res.status(403).json({ erro: 'Seu acesso é só da sua empresa. Este item pertence a outra empresa ou é exclusivo do administrador geral.' });
+    return next();
+  } catch (e) { console.error('exigirSenha', e); return res.status(500).send('Erro ao verificar acesso.'); }
+}
+function exigirMaster(req, res, next) {
+  return exigirSenha(req, res, () => (req.admin && req.admin.master) ? next() : res.status(403).json({ erro: 'Só o administrador geral pode fazer isso.' }));
+}
+// Quem está logado (o painel usa para travar a empresa)
+app.get('/admin/eu.json', exigirSenha, (req, res) => res.json({ master: req.admin.master, nome: req.admin.nome, empresa_id: req.admin.empresa_id }));
+// Usuários de acesso por empresa (só o administrador geral)
+app.get('/admin/usuarios.json', exigirMaster, async (req, res) => {
+  await admTabela();
+  const { rows } = await pool.query(`SELECT u.id, u.login, u.nome, u.empresa_id, e.nome AS empresa, u.ativo,
+      to_char(u.ultimo_acesso AT TIME ZONE 'America/Sao_Paulo','DD/MM/YYYY HH24:MI') AS ultimo_acesso
+    FROM admin_usuarios u LEFT JOIN empresas e ON e.id=u.empresa_id ORDER BY e.nome, u.nome`);
+  res.json({ usuarios: rows });
+});
+app.post('/admin/usuario', exigirMaster, async (req, res) => {
+  await admTabela();
+  const b = req.body || {};
+  const login = String(b.login || '').trim().toLowerCase(), nome = String(b.nome || '').trim().slice(0, 120);
+  const emp = parseInt(b.empresa_id) || 0, senha = String(b.senha || ''), id = parseInt(b.id) || 0;
+  if (!/^[a-z0-9._@-]{3,80}$/.test(login)) return res.status(400).json({ erro: 'Usuário inválido: use letras, números, ponto, hífen ou e-mail (mín. 3).' });
+  if (!emp) return res.status(400).json({ erro: 'Escolha a empresa.' });
+  if (!id && senha.length < 8) return res.status(400).json({ erro: 'Crie uma senha com pelo menos 8 caracteres.' });
+  if (senha && senha.length < 8) return res.status(400).json({ erro: 'A senha precisa ter pelo menos 8 caracteres.' });
+  if (senha && senha === process.env.ADMIN_PASSWORD) return res.status(400).json({ erro: 'Use uma senha diferente da senha geral.' });
+  const ja = await pool.query('SELECT id FROM admin_usuarios WHERE login=$1 AND id<>$2', [login, id]);
+  if (ja.rows.length) return res.status(409).json({ erro: 'Já existe um usuário com esse nome de login.' });
+  if (id) {
+    await pool.query('UPDATE admin_usuarios SET login=$2, nome=$3, empresa_id=$4, ativo=$5' + (senha ? ', senha_hash=$6' : '') + ' WHERE id=$1',
+      [id, login, nome, emp, b.ativo !== false].concat(senha ? [hashSenha(senha)] : []));
+  } else {
+    await pool.query('INSERT INTO admin_usuarios (login,nome,senha_hash,empresa_id,ativo) VALUES ($1,$2,$3,$4,TRUE)', [login, nome, hashSenha(senha), emp]);
+  }
+  cacheAdmin.clear();
+  res.json({ ok: true });
+});
+app.delete('/admin/usuario/:id', exigirMaster, async (req, res) => {
+  await admTabela();
+  await pool.query('DELETE FROM admin_usuarios WHERE id=$1', [parseInt(req.params.id)]);
+  cacheAdmin.clear();
+  res.json({ ok: true });
+});
 
 // ---- Empresas (multiempresa) -------------------------------
 app.get('/admin/empresas.json', exigirSenha, async (req, res) => {
   if (!pool) return res.json({ empresas: [] });
   const { rows } = await pool.query(`SELECT e.id, e.slug, e.nome, e.subtitulo, e.ativa, e.dominio, (e.logo_dados IS NOT NULL) AS tem_logo,
-    (SELECT COUNT(*)::int FROM concursos c WHERE c.empresa_id=e.id) AS concursos FROM empresas e ORDER BY e.id`);
+    (SELECT COUNT(*)::int FROM concursos c WHERE c.empresa_id=e.id) AS concursos FROM empresas e
+    ${req.admin && !req.admin.master ? 'WHERE e.id=' + Number(req.admin.empresa_id) : ''} ORDER BY e.id`);
   res.json({ empresas: rows });
 });
 app.post('/admin/empresa', exigirSenha, async (req, res) => {
@@ -2133,9 +2295,9 @@ app.get('/admin/concurso/:id/titulos-resumo.csv', exigirSenha, async (req, res) 
   res.send(csv);
 });
 // Cadastros de candidatos (contas), com quantas inscrições cada um tem.
-async function lerCadastros(empresaId, q, soDiretos) {
+async function lerCadastros(empresaId, q, soDiretos, comSemEmpresa = true) {
   const params = []; const w = [];
-  if (empresaId) { params.push(empresaId); w.push(`(l.empresa_id=$${params.length} OR (l.empresa_id IS NULL AND l.cadastro_direto) OR EXISTS (SELECT 1 FROM candidatos k2 JOIN concursos c2 ON c2.id=k2.concurso_id WHERE k2.cpf=l.cpf AND c2.empresa_id=$${params.length}))`); }
+  if (empresaId) { params.push(empresaId); w.push(`(l.empresa_id=$${params.length}${comSemEmpresa ? ' OR (l.empresa_id IS NULL AND l.cadastro_direto)' : ''} OR EXISTS (SELECT 1 FROM candidatos k2 JOIN concursos c2 ON c2.id=k2.concurso_id WHERE k2.cpf=l.cpf AND c2.empresa_id=$${params.length}))`); }
   if (soDiretos) w.push('l.cadastro_direto');
   if (q) { params.push('%' + q + '%'); params.push(soDigitos(q) || '#'); w.push(`(l.nome ILIKE $${params.length - 1} OR l.email ILIKE $${params.length - 1} OR l.cpf LIKE '%'||$${params.length}||'%')`); }
   const { rows } = await pool.query(`SELECT l.cpf, l.nome, l.email, l.telefone, to_char(l.nascimento,'DD/MM/YYYY') AS nascimento, l.sexo, l.cidade, l.uf,
@@ -2146,12 +2308,12 @@ async function lerCadastros(empresaId, q, soDiretos) {
 }
 app.get('/admin/cadastros.json', exigirSenha, async (req, res) => {
   if (!pool) return res.status(503).json({ erro: 'Banco não configurado.' });
-  const rows = await lerCadastros(parseInt(req.query.empresa) || 0, String(req.query.q || '').trim(), req.query.diretos === '1');
+  const rows = await lerCadastros(parseInt(req.query.empresa) || 0, String(req.query.q || '').trim(), req.query.diretos === '1', !!(req.admin && req.admin.master));
   res.json({ total: rows.length, sem_inscricao: rows.filter((r) => !r.inscricoes).length, cadastros: rows.slice(0, 300) });
 });
 app.get('/admin/cadastros.csv', exigirSenha, async (req, res) => {
   if (!pool) return res.status(503).send('Banco não configurado.');
-  const rows = await lerCadastros(parseInt(req.query.empresa) || 0, String(req.query.q || '').trim(), req.query.diretos === '1');
+  const rows = await lerCadastros(parseInt(req.query.empresa) || 0, String(req.query.q || '').trim(), req.query.diretos === '1', !!(req.admin && req.admin.master));
   const esc = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
   const cab = ['Nome', 'CPF', 'Nascimento', 'E-mail', 'Telefone', 'Sexo', 'Cidade', 'UF', 'Cadastro em', 'Origem', 'Inscrições'];
   const linhas = rows.map((r) => [r.nome, r.cpf, r.nascimento, r.email, r.telefone, r.sexo, r.cidade, r.uf, r.criado,
@@ -2401,7 +2563,9 @@ app.get('/admin/inscritos.json', exigirSenha, async (req, res) => {
   const sel = 'SELECT ' + campos + ', c.titulo AS concurso, (SELECT COUNT(*)::int FROM titulos t WHERE t.candidato_id=k.id) AS titulos FROM candidatos k LEFT JOIN concursos c ON c.id=k.concurso_id';
   const { rows } = cid
     ? await pool.query(sel + ' WHERE k.concurso_id=$1 ORDER BY k.id DESC', [cid])
-    : await pool.query(sel + ' ORDER BY k.id DESC');
+    : (req.admin && !req.admin.master)
+      ? await pool.query(sel + ' WHERE c.empresa_id=$1 ORDER BY k.id DESC', [req.admin.empresa_id])
+      : await pool.query(sel + ' ORDER BY k.id DESC');
   res.json({ inscritos: rows });
 });
 
@@ -2470,7 +2634,9 @@ app.get('/admin/inscritos.csv', exigirSenha, async (req, res) => {
   const cid = req.query.concurso;
   const { rows } = cid
     ? await pool.query('SELECT k.*, c.titulo AS concurso FROM candidatos k LEFT JOIN concursos c ON c.id=k.concurso_id WHERE k.concurso_id=$1 ORDER BY k.id', [cid])
-    : await pool.query('SELECT k.*, c.titulo AS concurso FROM candidatos k LEFT JOIN concursos c ON c.id=k.concurso_id ORDER BY k.id');
+    : (req.admin && !req.admin.master)
+      ? await pool.query('SELECT k.*, c.titulo AS concurso FROM candidatos k LEFT JOIN concursos c ON c.id=k.concurso_id WHERE c.empresa_id=$1 ORDER BY k.id', [req.admin.empresa_id])
+      : await pool.query('SELECT k.*, c.titulo AS concurso FROM candidatos k LEFT JOIN concursos c ON c.id=k.concurso_id ORDER BY k.id');
   const cols = ['protocolo', 'concurso', 'nome', 'cpf', 'matricula', 'nascimento', 'email', 'telefone', 'sexo', 'cargo', 'pcd', 'nome_social', 'cidade', 'uf', 'status', 'invoice_url', 'criado_em'];
   const cab = ['Protocolo', 'Concurso', 'Nome', 'CPF', 'Matrícula', 'Nascimento', 'E-mail', 'Telefone', 'Sexo', 'Cargo', 'PcD', 'Nome social', 'Cidade', 'UF', 'Status', 'Link pagamento', 'Inscrito em'];
   const esc = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
@@ -5093,6 +5259,10 @@ async function vistaTabelas() {
   await pool.query(`CREATE TABLE IF NOT EXISTS vista_cartoes (conjunto_id INT, inscricao TEXT, ident TEXT,
     nome TEXT, notas TEXT, total TEXT, img_mime TEXT, img BYTEA, PRIMARY KEY (conjunto_id, inscricao))`);
   await pool.query(`ALTER TABLE vista_conjuntos ADD COLUMN IF NOT EXISTS campo TEXT DEFAULT 'nascimento'`);
+  await pool.query(`ALTER TABLE vista_conjuntos ADD COLUMN IF NOT EXISTS empresa_id INT`);
+  // Links de vista antigos (sem empresa) eram todos do Colégio Pedro II: ficam com a empresa dona desses concursos.
+  await pool.query(`UPDATE vista_conjuntos SET empresa_id=(SELECT c.empresa_id FROM concursos c WHERE c.titulo ILIKE '%pedro ii%' AND c.empresa_id IS NOT NULL
+      GROUP BY c.empresa_id ORDER BY count(*) DESC LIMIT 1) WHERE empresa_id IS NULL`).catch(() => {});
 }
 let _vistaOk = null;
 function vistaPronta() { if (!_vistaOk) _vistaOk = vistaTabelas().catch((e) => { _vistaOk = null; throw e; }); return _vistaOk; }
@@ -5117,7 +5287,7 @@ app.get('/admin/vista/conjuntos', exigirSenha, async (req, res) => {
   const { rows } = await pool.query(`SELECT c.id, c.ref, c.titulo, c.subtitulo, c.ativo, c.campo,
       (SELECT count(*) FROM vista_cartoes v WHERE v.conjunto_id=c.id)::int AS qtd,
       (SELECT coalesce(sum(octet_length(img)),0) FROM vista_cartoes v WHERE v.conjunto_id=c.id)::bigint AS bytes
-    FROM vista_conjuntos c ORDER BY c.id DESC`);
+    FROM vista_conjuntos c ${req.admin && !req.admin.master ? 'WHERE c.empresa_id=' + Number(req.admin.empresa_id) : ''} ORDER BY c.id DESC`);
   res.json(rows);
 });
 app.post('/admin/vista/conjunto', exigirSenha, async (req, res) => {
@@ -5128,8 +5298,10 @@ app.post('/admin/vista/conjunto', exigirSenha, async (req, res) => {
   if (!ref) return res.status(400).json({ erro: 'Informe o código do link (ex.: pedro2-6ano).' });
   const titulo = String(b.titulo || '').trim().slice(0, 200), sub = String(b.subtitulo || '').trim().slice(0, 300);
   const campo = b.campo === 'identidade' ? 'identidade' : 'nascimento';
-  const { rows } = await pool.query(`INSERT INTO vista_conjuntos (ref,titulo,subtitulo,campo) VALUES ($1,$2,$3,$4)
-    ON CONFLICT (ref) DO UPDATE SET titulo=EXCLUDED.titulo, subtitulo=EXCLUDED.subtitulo, campo=EXCLUDED.campo RETURNING id`, [ref, titulo, sub, campo]);
+  const empV = (req.admin && !req.admin.master) ? req.admin.empresa_id : (parseInt(b.empresa_id) || null);
+  const { rows } = await pool.query(`INSERT INTO vista_conjuntos (ref,titulo,subtitulo,campo,empresa_id) VALUES ($1,$2,$3,$4,$5)
+    ON CONFLICT (ref) DO UPDATE SET titulo=EXCLUDED.titulo, subtitulo=EXCLUDED.subtitulo, campo=EXCLUDED.campo,
+      empresa_id=COALESCE(vista_conjuntos.empresa_id, EXCLUDED.empresa_id) RETURNING id`, [ref, titulo, sub, campo, empV]);
   res.json({ ok: true, id: rows[0].id, ref });
 });
 app.post('/admin/vista/conjunto/:id/ativo', exigirSenha, async (req, res) => {

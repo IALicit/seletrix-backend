@@ -1,5 +1,5 @@
 // Painel administrativo do Seletrix (HTML servido em /admin)
-module.exports = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><!-- PAINEL_VERSAO:painel-v49-cadastros -->
+module.exports = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><!-- PAINEL_VERSAO:painel-v50-usuarios-empresa -->
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Seletrix · Painel</title>
 <link rel="icon" href="/logo.png" type="image/png">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
@@ -69,7 +69,7 @@ module.exports = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 </style></head><body>
 <div class="faixa"></div>
 <header>
-  <div class="brand"><img src="/logo.png" alt="" class="logo" id="hdr_logo"><div><div class="hnome" id="hdr_nome">Seletrix</div><div class="hsub">Painel de Gestão</div></div></div>
+  <div class="brand"><img src="/logo.png" alt="" class="logo" id="hdr_logo"><div><div class="hnome" id="hdr_nome">Seletrix</div><div class="hsub">Painel de Gestão <span id="hdr_user"></span></div></div></div>
   <div style="display:flex;align-items:center;gap:12px">
     <select id="empresa_sel" onchange="trocarEmpresa()" style="width:auto;min-width:190px;padding:8px 10px"></select>
     <a class="link-topo" id="hdr_site" href="/" target="_blank">Ver site público ↗</a>
@@ -534,6 +534,20 @@ module.exports = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
       <div style="margin-top:16px;display:flex;gap:10px"><button onclick="salvarEmpresa()">Salvar empresa</button><button class="sec" onclick="novaEmpresa()">Limpar / Nova</button></div>
     </div>
     <div class="card"><div id="em_lista"></div></div>
+    <div class="card" id="us_card" style="display:none">
+      <h2 style="font-size:1.15rem;color:var(--navy);margin-bottom:6px">Usuários de acesso ao painel</h2>
+      <p class="hint" style="margin-bottom:12px">Cada usuário entra no painel com o <b>usuário</b> e a <b>senha</b> abaixo e só vê a empresa dele: concursos, inscritos, cadastros, redações, professores e relatórios. Ele não vê as outras empresas nem esta tela. A senha geral continua valendo para você ver tudo.</p>
+      <input type="hidden" id="us_id">
+      <div class="grid2">
+        <div><label>Nome</label><input id="us_nome" placeholder="Ex.: Equipe Recrutamento Brasil"></div>
+        <div><label>Usuário (login)</label><input id="us_login" placeholder="Ex.: recrutamentobrasil" autocomplete="off"></div>
+        <div><label>Empresa</label><select id="us_emp"></select></div>
+        <div><label>Senha</label><input id="us_senha" type="password" placeholder="mín. 8 caracteres" autocomplete="new-password"></div>
+      </div>
+      <div class="checkline" style="margin-top:10px"><input type="checkbox" id="us_ativo" checked><label for="us_ativo" style="margin:0">Ativo (pode entrar)</label></div>
+      <div style="margin-top:16px;display:flex;gap:10px"><button onclick="salvarUsuario()">Salvar usuário</button><button class="sec" onclick="novoUsuario()">Limpar / Novo</button></div>
+      <div id="us_lista" style="margin-top:14px"></div>
+    </div>
   </section>
 
   <section id="cadastros" style="display:none">
@@ -2311,13 +2325,40 @@ module.exports = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
     $('hdr_logo').src = e.tem_logo ? ('/empresa/'+e.id+'/logo?t='+Date.now()) : '/logo.png';
     if($('hdr_site')) $('hdr_site').href = '/e/' + e.slug;
   }
+  var EU = {master:true};
+  var USUARIOS = [];
+  async function carregarUsuarios(){
+    if(!EU.master) return;
+    $('us_card').style.display='block';
+    $('us_emp').innerHTML = EMPRESAS.map(function(e){return '<option value="'+e.id+'">'+esc(e.nome)+'</option>';}).join('');
+    var d = await (await fetch('/admin/usuarios.json')).json(); USUARIOS = d.usuarios || [];
+    $('us_lista').innerHTML = USUARIOS.length ? USUARIOS.map(function(u){
+      return '<div class="conc"><div><b>'+esc(u.nome||u.login)+'</b>'+(u.ativo?'':' <span class="tag">inativo</span>')+'<div class="meta">usuário: <b>'+esc(u.login)+'</b> &middot; empresa: '+esc(u.empresa||'?')+(u.ultimo_acesso?(' &middot; último acesso '+esc(u.ultimo_acesso)):'')+'</div></div>'
+        +'<div class="row-actions"><button class="mini" onclick="editarUsuario('+u.id+')">Editar</button><button class="del" onclick="delUsuario('+u.id+')">Excluir</button></div></div>';
+    }).join('') : '<p class="hint">Nenhum usuário criado ainda.</p>';
+  }
+  function novoUsuario(){ $('us_id').value=''; $('us_nome').value=''; $('us_login').value=''; $('us_senha').value=''; $('us_senha').placeholder='mín. 8 caracteres'; $('us_ativo').checked=true; if(EMPRESA_ID) $('us_emp').value=EMPRESA_ID; }
+  function editarUsuario(id){ var u=USUARIOS.find(function(x){return x.id===id;}); if(!u)return; $('us_id').value=u.id; $('us_nome').value=u.nome||''; $('us_login').value=u.login; $('us_emp').value=u.empresa_id; $('us_senha').value=''; $('us_senha').placeholder='deixe em branco p/ manter a senha'; $('us_ativo').checked=!!u.ativo; }
+  async function salvarUsuario(){
+    var r=await fetch('/admin/usuario',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:$('us_id').value,nome:$('us_nome').value,login:$('us_login').value,empresa_id:$('us_emp').value,senha:$('us_senha').value,ativo:$('us_ativo').checked})});
+    var j=await r.json(); if(!r.ok){ alert(j.erro||'Erro ao salvar.'); return; }
+    alert('Usuário salvo. Ele entra no painel com o usuário "'+$('us_login').value.trim().toLowerCase()+'" e a senha definida.'); novoUsuario(); carregarUsuarios();
+  }
+  async function delUsuario(id){ if(!confirm('Excluir este usuário? Ele perde o acesso ao painel.'))return; await fetch('/admin/usuario/'+id,{method:'DELETE'}); carregarUsuarios(); }
   async function initEmpresas(){
+    try{ EU = await (await fetch('/admin/eu.json')).json(); }catch(e){}
+    if(!EU.master){
+      var te=document.querySelector('.tab[data-t=empresas]'); if(te) te.style.display='none';
+      if($('hdr_user')) $('hdr_user').textContent = '· ' + (EU.nome||'');
+    }
     var d = await (await fetch('/admin/empresas.json')).json();
     EMPRESAS = d.empresas;
     var salvo = 0; try{ salvo = parseInt(localStorage.getItem('seletrix_empresa')) || 0; }catch(e){}
     if(!EMPRESAS.some(function(x){return x.id===salvo;})) salvo = EMPRESAS.length ? EMPRESAS[0].id : 0;
     $('empresa_sel').innerHTML = EMPRESAS.map(function(e){return '<option value="'+e.id+'">'+esc(e.nome)+'</option>';}).join('');
     $('empresa_sel').value = salvo; EMPRESA_ID = salvo;
+    if(!EU.master){ EMPRESA_ID = EU.empresa_id; $('empresa_sel').value = EMPRESA_ID; $('empresa_sel').disabled = true; }
+    carregarUsuarios();
     aplicarIdentidade();
     carregarConcursos();
   }
@@ -2478,7 +2519,7 @@ module.exports = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
     $('vs_sel').innerHTML=VS.map(function(c){return '<option value="'+c.id+'">'+esc(c.ref+' — '+(c.titulo||''))+'</option>';}).join('');
   }
   async function vsCriar(){
-    var r=await fetch('/admin/vista/conjunto',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ref:$('vs_ref').value,titulo:$('vs_tit').value,subtitulo:$('vs_sub').value,campo:$('vs_campo').value})});
+    var r=await fetch('/admin/vista/conjunto',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ref:$('vs_ref').value,titulo:$('vs_tit').value,subtitulo:$('vs_sub').value,campo:$('vs_campo').value,empresa_id:EMPRESA_ID})});
     var j=await r.json(); if(!r.ok){alert(j.erro||'Erro');return;} vsCarregar();
   }
   async function vsAtivo(id,ativo){
